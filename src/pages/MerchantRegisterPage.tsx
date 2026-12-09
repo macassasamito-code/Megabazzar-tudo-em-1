@@ -221,6 +221,14 @@ export const MerchantRegisterPage: React.FC = () => {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              to={`/entrar?tipo=comerciante&redirect=${encodeURIComponent(
+                tipoParam ? `/abrir-loja?tipo=${tipoParam}` : '/abrir-loja'
+              )}`}
+              className="px-4 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-semibold whitespace-nowrap text-center transition-colors"
+            >
+              Criar Conta com Email
+            </Link>
             <button
               type="button"
               disabled={quickSigningIn}
@@ -230,23 +238,15 @@ export const MerchantRegisterPage: React.FC = () => {
                 try {
                   await signInWithGoogle('MERCHANT');
                 } catch {
-                  setError('Não foi possível abrir o login Google. Podes usar email ao lado.');
+                  setError('Não foi possível abrir o acesso com Gmail. Usa o botão de Email ao lado.');
                 } finally {
                   setQuickSigningIn(false);
                 }
               }}
-              className="px-4 py-2.5 rounded-lg bg-[#0B1F3A] hover:bg-[#112C52] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors disabled:opacity-50"
+              className="px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors disabled:opacity-50"
             >
-              {quickSigningIn ? 'A ligar...' : 'Entrar com Google (1 Clique)'}
+              {quickSigningIn ? 'A ligar...' : 'Entrar com Gmail'}
             </button>
-            <Link
-              to={`/entrar?tipo=comerciante&redirect=${encodeURIComponent(
-                tipoParam ? `/abrir-loja?tipo=${tipoParam}` : '/abrir-loja'
-              )}`}
-              className="px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold whitespace-nowrap text-center transition-colors"
-            >
-              Usar Email
-            </Link>
           </div>
         </div>
       )}

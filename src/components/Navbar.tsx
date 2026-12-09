@@ -316,7 +316,8 @@ export const Navbar: React.FC = () => {
               to="/entrar"
               className="inline-flex items-center justify-center px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-[11px] sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] sm:min-h-[40px]"
             >
-              Entrar
+              <span className="sm:hidden">Criar Conta</span>
+              <span className="hidden sm:inline">Criar Conta / Entrar</span>
             </Link>
           )}
 
