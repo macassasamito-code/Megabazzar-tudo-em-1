@@ -9,6 +9,7 @@ import {
   Info,
   MapPin,
   ShieldCheck,
+  Smartphone,
   Store as StoreIcon,
   Zap,
 } from 'lucide-react';
@@ -16,11 +17,13 @@ import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { checkoutMultiStoreOrders } from '../services/firestoreService';
+import { MobileMoneySimulatorModal } from '../components/MobileMoneySimulatorModal';
 import {
   MOZAMBIQUE_PROVINCES,
   type DeliveryAddress,
   type DeliveryMethod,
   type MerchantPaymentAccount,
+  type MobileMoneyMethod,
   type OrderPaymentMethod,
   type Store,
 } from '../types/megabazzar';
@@ -80,6 +83,7 @@ export const CheckoutPage: React.FC = () => {
   const [instructions, setInstructions] = useState(initialDraft.instructions || '');
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [simulatorStoreId, setSimulatorStoreId] = useState<string | null>(null);
   const [quickSigningIn, setQuickSigningIn] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -808,14 +812,24 @@ export const CheckoutPage: React.FC = () => {
                         )}
                       </div>
 
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                        Modo de confirmação manual directa: transfira{' '}
-                        <strong className="text-slate-700 dark:text-slate-200">
-                          {formatMZN(storeTotal)}
-                        </strong>{' '}
-                        directamente para o comerciante e indique abaixo a referência ou cole a SMS
-                        de confirmação (ou envie mais tarde na sua conta).
-                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed max-w-md">
+                          Transfira{' '}
+                          <strong className="text-slate-700 dark:text-slate-200">
+                            {formatMZN(storeTotal)}
+                          </strong>{' '}
+                          directamente para o comerciante ou experimente o fluxo passo a passo no
+                          simulador interactivo.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setSimulatorStoreId(group.storeId)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B1F3A] hover:bg-[#112C52] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <Smartphone className="w-3.5 h-3.5" />
+                          Simular {st.paymentMethod}
+                        </button>
+                      </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <input
@@ -916,6 +930,50 @@ export const CheckoutPage: React.FC = () => {
           </div>
         </aside>
       </form>
+
+      {(() => {
+        const activeGroup = groupedByStore.find((g) => g.storeId === simulatorStoreId);
+        if (!activeGroup) return null;
+        const activeState = perStoreState[activeGroup.storeId];
+        const activeStore = storeMap[activeGroup.storeId];
+        const activeFee =
+          activeState?.deliveryMethod === 'LOCAL_DELIVERY'
+            ? Number(activeStore?.deliveryFee || 0)
+            : 0;
+        const activeMethod: MobileMoneyMethod =
+          activeState?.paymentMethod === 'e-Mola' || activeState?.paymentMethod === 'mKesh'
+            ? activeState.paymentMethod
+            : 'M-Pesa';
+
+        return (
+          <MobileMoneySimulatorModal
+            open={Boolean(activeGroup)}
+            initialOperator={activeMethod}
+            storeName={activeGroup.storeName}
+            merchantNumber={getMerchantNumber(activeGroup.storeId, activeMethod)}
+            merchantHolder={getMerchantAccountHolder(activeGroup.storeId, activeMethod)}
+            amount={activeGroup.subtotal + activeFee}
+            defaultCustomerPhone={customerPhone}
+            onClose={() => setSimulatorStoreId(null)}
+            onApplySimulation={({ operator, reference, confirmationMessage }) => {
+              setPerStoreState((prev) => ({
+                ...prev,
+                [activeGroup.storeId]: {
+                  ...(prev[activeGroup.storeId] || {
+                    deliveryMethod: 'PICKUP',
+                    paymentMethod: operator,
+                    paymentReference: '',
+                    paymentConfirmationMessage: '',
+                  }),
+                  paymentMethod: operator,
+                  paymentReference: reference,
+                  paymentConfirmationMessage: confirmationMessage,
+                },
+              }));
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };
