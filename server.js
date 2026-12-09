@@ -1,5 +1,9 @@
+// Cap Rust/libuv thread pools before loading Vite/Rolldown/Tailwind on shared hosting (e.g. Hostinger CloudLinux)
+process.env.RAYON_NUM_THREADS ||= '1';
+process.env.TOKIO_WORKER_THREADS ||= '1';
+process.env.UV_THREADPOOL_SIZE ||= '2';
+
 import express from 'express';
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,41 +12,38 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const distDir = path.join(__dirname, 'dist');
 const indexHtmlPath = path.join(distDir, 'index.html');
-const viteBinPath = path.join(__dirname, 'node_modules', 'vite', 'bin', 'vite.js');
+const viteConfigPath = path.join(__dirname, 'vite.config.ts');
 
 let buildPromise = null;
+let lastBuildError = null;
 
-function runViteBuild() {
-  return new Promise((resolve, reject) => {
-    const useViteBin = fs.existsSync(viteBinPath);
-    const cmd = useViteBin ? process.execPath : process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const args = useViteBin ? [viteBinPath, 'build'] : ['run', 'build'];
-
-    console.log('dist/index.html não encontrado. A compilar aplicação automaticamente...');
-    execFile(
-      cmd,
-      args,
-      {
-        cwd: __dirname,
-        env: { ...process.env, NODE_ENV: 'production' },
-        maxBuffer: 10 * 1024 * 1024,
-      },
-      (error, stdout, stderr) => {
-        if (stdout) console.log(stdout);
-        if (stderr) console.error(stderr);
-        if (error) {
-          reject(error);
-          return;
-        }
-        if (!fs.existsSync(indexHtmlPath)) {
-          reject(new Error('Build concluído mas dist/index.html não foi gerado.'));
-          return;
-        }
-        console.log('Compilação automática concluída com sucesso.');
-        resolve();
-      }
-    );
-  });
+async function runViteBuild() {
+  console.log('dist/index.html não encontrado. A compilar aplicação automaticamente...');
+  const prevNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    const { build } = await import('vite');
+    await build({
+      root: __dirname,
+      configFile: viteConfigPath,
+      mode: 'production',
+      logLevel: 'info',
+    });
+    if (!fs.existsSync(indexHtmlPath)) {
+      throw new Error('Build concluído mas dist/index.html não foi gerado.');
+    }
+    lastBuildError = null;
+    console.log('Compilação automática concluída com sucesso.');
+  } catch (err) {
+    lastBuildError = err instanceof Error ? `${err.message}` : String(err);
+    throw err;
+  } finally {
+    if (prevNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+  }
 }
 
 function ensureBuilt() {
@@ -75,6 +76,9 @@ app.get('/health', (_req, res) => {
   res.status(200).json({
     status: 'ok',
     built: fs.existsSync(indexHtmlPath),
+    building: Boolean(buildPromise),
+    node: process.version,
+    lastBuildError,
   });
 });
 
@@ -89,10 +93,13 @@ app.use(async (_req, res, next) => {
     next();
   } catch (err) {
     console.error('Erro ao compilar aplicação automaticamente:', err);
+    const detail = err instanceof Error ? err.message : String(err);
     res
       .status(503)
       .type('text/plain; charset=utf-8')
-      .send('Falha ao compilar a aplicação automaticamente. Verifique os logs e execute "npm run build".');
+      .send(
+        `Falha ao compilar a aplicação automaticamente (Node ${process.version}).\nDetalhe: ${detail}\nExecute "npm run build" no painel ou verifique se a versão do Node.js está em 20.19+ / 22.x.`
+      );
   }
 });
 
@@ -137,7 +144,7 @@ app.use((req, res) => {
 
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, '0.0.0.0', () => {
-  console.log(`MEGABAZZAR server listening on port ${port}`);
+  console.log(`MEGABAZZAR server listening on port ${port} (Node ${process.version})`);
   if (!fs.existsSync(indexHtmlPath)) {
     void ensureBuilt().catch((err) => {
       console.error('Erro na compilação automática inicial:', err);

@@ -1,4 +1,3 @@
-import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -7,7 +6,13 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
-export default defineConfig(() => {
+export default defineConfig(async () => {
+  process.env.RAYON_NUM_THREADS ||= '1';
+  process.env.TOKIO_WORKER_THREADS ||= '1';
+  process.env.UV_THREADPOOL_SIZE ||= '2';
+
+  const { default: tailwindcss } = await import('@tailwindcss/vite');
+
   return {
     base: '/',
     plugins: [
