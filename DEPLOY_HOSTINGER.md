@@ -27,17 +27,18 @@ git push -u origin main
 
 ## Passo 2: Importar e Hospedar na Hostinger
 
-### Opção A — Importação Directa do GitHub na Hostinger (Hostinger Horizons / Node.js & Web Apps — Recomendada)
+### Opção A — Importação Directa do GitHub na Hostinger (Node.js / Aplicação Web — Recomendada)
 
 1. Entre no **hPanel da Hostinger** → **Websites** → **Adicionar Website** → **Node.js / Aplicação Web** (ou **Importar do GitHub**).
 2. Ligue a sua conta GitHub e seleccione o repositório **`megabazzar`** (branch `main`).
-3. Configure os parâmetros de build exactamente assim:
-   - **Framework Preset**: `Vite`
+3. Configure os parâmetros exactamente assim:
    - **Versão do Node.js**: `22.x` (ou mínimo `20.x`)
+   - **Entry file (Ficheiro de Entrada)**: `server.js` *(já incluído na raiz do repositório e configurado para escutar `process.env.PORT`)*
    - **Comando de Instalação**: `npm install`
    - **Comando de Build**: `npm run build`
-   - **Pasta de Saída (Publish / Output Directory)**: `dist`
-4. Clique em **Implementar (Deploy)**. A Hostinger vai compilar e publicar automaticamente sempre que fizer `git push` para `main`.
+   - **Comando de Arranque (Start Command)**: `npm start`
+   - **Pasta de Saída (se pedida para Vite estático)**: `dist`
+4. Clique em **Implementar (Deploy)**. A Hostinger vai compilar e iniciar automaticamente via `server.js` sempre que fizer `git push` para `main`.
 
 ---
 

@@ -11,4 +11,3 @@ coverage/
 .vscode/
 .idea/
 Thumbs.db
-server.js
