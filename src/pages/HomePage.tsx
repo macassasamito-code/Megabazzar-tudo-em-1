@@ -1,0 +1,898 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { collection, getDocs, query, where } from 'firebase/firestore';
+import {
+  ArrowRight,
+  BookOpen,
+  Briefcase,
+  CheckCircle2,
+  Headphones,
+  Laptop,
+  LayoutDashboard,
+  MapPin,
+  MessageCircle,
+  Search,
+  ShieldCheck,
+  Smartphone,
+  Store as StoreIcon,
+  Tag,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { db } from '../firebase';
+import { useAuth } from '../context/AuthContext';
+import { fetchPublicActiveStoresAndProducts } from '../services/firestoreService';
+import {
+  DEFAULT_CATEGORIES,
+  getServiceProfessionName,
+  MOZAMBIQUE_PROVINCES,
+  SERVICE_PROFESSIONS,
+  type Category,
+  type Product,
+  type PromotionBanner,
+  type Store,
+} from '../types/megabazzar';
+import {
+  DEMO_SERVICE_PROVIDERS,
+  INCLUCOMERCE_PRODUCTS,
+  INCLUCOMERCE_STORE,
+  isDemoProductId,
+  isDemoStoreSlug,
+} from '../data/inclucomerceDemo';
+import { buildWhatsAppLink, formatMZN, isSafeImageUrl } from '../utils/format';
+import { ProductCard } from '../components/ProductCard';
+
+type CatalogSort = 'featured' | 'price_asc' | 'price_desc' | 'popular';
+type QuickLineFilter =
+  | 'all'
+  | 'physical'
+  | 'digital'
+  | 'auriculares'
+  | 'smartphones'
+  | 'computadores';
+
+export const HomePage: React.FC = () => {
+  const { platformSettings } = useAuth();
+  const [liveStores, setLiveStores] = useState<Store[]>([]);
+  const [liveProducts, setLiveProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
+  const [promotions, setPromotions] = useState<PromotionBanner[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedProvince, setSelectedProvince] = useState<string>('all');
+  const [quickLine, setQuickLine] = useState<QuickLineFilter>('all');
+  const [sortBy, setSortBy] = useState<CatalogSort>('featured');
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const [{ stores: activeStores, products: activeProducts }, catsSnap, promoSnap] =
+          await Promise.all([
+            fetchPublicActiveStoresAndProducts(),
+            getDocs(query(collection(db, 'categories'), where('active', '==', true))).catch(
+              () => null
+            ),
+            getDocs(query(collection(db, 'promotions'), where('active', '==', true))).catch(
+              () => null
+            ),
+          ]);
+
+        if (!active) return;
+        setLiveStores(activeStores);
+        setLiveProducts(activeProducts);
+
+        if (catsSnap && !catsSnap.empty) {
+          const loaded = catsSnap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) }))
+            .sort((a, b) => a.sortOrder - b.sortOrder);
+          setCategories(loaded);
+        }
+
+        if (promoSnap && !promoSnap.empty) {
+          setPromotions(
+            promoSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PromotionBanner, 'id'>) }))
+          );
+        }
+      } catch (err) {
+        console.error('Marketplace load error:', err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Combine real approved Firestore stores/products FIRST with the Inclucomerce showcase store
+  const stores = useMemo<Store[]>(() => {
+    const hasInclucomerce = liveStores.some((s) => s.slug === INCLUCOMERCE_STORE.slug);
+    return hasInclucomerce ? liveStores : [...liveStores, INCLUCOMERCE_STORE];
+  }, [liveStores]);
+
+  const products = useMemo<Product[]>(() => {
+    return [...liveProducts, ...INCLUCOMERCE_PRODUCTS];
+  }, [liveProducts]);
+
+  const categoryNameMap = useMemo(() => {
+    const m = new Map<string, string>();
+    categories.forEach((c) => m.set(c.slug, c.name));
+    return m;
+  }, [categories]);
+
+  const serviceProviders = useMemo<Store[]>(() => {
+    const liveServices = liveStores.filter(
+      (s) =>
+        s.storeType === 'SERVICES' ||
+        s.storeType === 'HYBRID' ||
+        s.category === 'servicos' ||
+        Boolean(s.serviceCategory)
+    );
+    const liveSlugs = new Set(liveServices.map((s) => s.slug));
+    const demoServices = DEMO_SERVICE_PROVIDERS.filter((s) => !liveSlugs.has(s.slug));
+    return [...liveServices, ...demoServices].slice(0, 3);
+  }, [liveStores]);
+
+  const filteredProducts = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    const list = products.filter((p) => {
+      if (selectedCategory !== 'all' && p.categoryId !== selectedCategory) return false;
+      if (selectedProvince !== 'all' && p.province !== selectedProvince) return false;
+      if (quickLine !== 'all') {
+        const sub = 'subcategory' in p ? (p as { subcategory?: string }).subcategory : undefined;
+        const text = `${p.name} ${p.description}`.toLowerCase();
+        const isDigital = p.productType === 'DIGITAL' || p.categoryId === 'ebooks-cursos';
+        if (quickLine === 'digital' && !isDigital) return false;
+        if (quickLine === 'physical' && isDigital) return false;
+        if (quickLine === 'auriculares' && sub !== 'auriculares' && !text.includes('auricular')) {
+          return false;
+        }
+        if (
+          quickLine === 'smartphones' &&
+          sub !== 'smartphones' &&
+          !text.includes('smartphone') &&
+          !text.includes('telemóvel')
+        ) {
+          return false;
+        }
+        if (
+          quickLine === 'computadores' &&
+          sub !== 'computadores' &&
+          !text.includes('computador') &&
+          !text.includes('portátil')
+        ) {
+          return false;
+        }
+      }
+      if (!term) return true;
+      return (
+        p.name.toLowerCase().includes(term) ||
+        p.storeName.toLowerCase().includes(term) ||
+        p.description.toLowerCase().includes(term) ||
+        (p.location || '').toLowerCase().includes(term) ||
+        (categoryNameMap.get(p.categoryId) || '').toLowerCase().includes(term)
+      );
+    });
+
+    const getEffectivePrice = (p: Product) =>
+      p.discountPrice && p.discountPrice > 0 && p.discountPrice < p.price
+        ? p.discountPrice
+        : p.price;
+
+    if (sortBy === 'price_asc') {
+      return [...list].sort((a, b) => getEffectivePrice(a) - getEffectivePrice(b));
+    }
+    if (sortBy === 'price_desc') {
+      return [...list].sort((a, b) => getEffectivePrice(b) - getEffectivePrice(a));
+    }
+    if (sortBy === 'popular') {
+      return [...list].sort((a, b) => (b.salesCount || 0) - (a.salesCount || 0));
+    }
+    return list;
+  }, [products, searchTerm, selectedCategory, selectedProvince, quickLine, sortBy, categoryNameMap]);
+
+  const hasActiveFilters =
+    Boolean(searchTerm.trim()) ||
+    selectedCategory !== 'all' ||
+    selectedProvince !== 'all' ||
+    quickLine !== 'all';
+
+  const clearAllFilters = () => {
+    setSearchTerm('');
+    setSelectedCategory('all');
+    setSelectedProvince('all');
+    setQuickLine('all');
+    setSortBy('featured');
+  };
+
+  const quarterlySavings = platformSettings.monthlyPrice * 3 - platformSettings.quarterlyPrice;
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 transition-colors duration-200">
+      {/* Optional single slim admin promotion strip */}
+      {promotions.length > 0 && (
+        <div className="bg-orange-500 text-white">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-between gap-4 text-xs sm:text-sm">
+            <p className="font-medium truncate">
+              <strong>{promotions[0].title}</strong>
+              {promotions[0].subtitle ? ` — ${promotions[0].subtitle}` : ''}
+            </p>
+            {promotions[0].ctaLink && (
+              <Link
+                to={promotions[0].ctaLink}
+                className="font-semibold underline underline-offset-2 whitespace-nowrap shrink-0"
+              >
+                {promotions[0].ctaLabel || 'Ver mais'}
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 1: Modernized Hero with Instant Search + Inclucomerce Showcase Card */}
+      <section className="bg-[#0B1F3A] dark:bg-[#061224] text-white border-b border-white/10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+          <div className="lg:col-span-7 flex flex-col justify-center">
+            <p className="text-sm font-semibold text-orange-400">
+              Marketplace Multiloja de Moçambique · 0% Comissão
+            </p>
+            <h1 className="mt-2.5 font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-[1.1] max-w-2xl [text-wrap:balance]">
+              O comércio moçambicano num só lugar.
+            </h1>
+            <p className="mt-4 text-base text-slate-300 max-w-xl leading-relaxed">
+              Produtos físicos, produtos digitais (e-books e cursos) e prestadores de serviços em
+              todo Moçambique — pagamento directo via M-Pesa, e-Mola e mKesh com 0% de comissão.
+            </p>
+
+            {/* Primary Search Bar */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="mt-6 bg-white dark:bg-slate-900 dark:border dark:border-slate-700 rounded-2xl p-2 shadow-xl flex flex-col sm:flex-row gap-2"
+            >
+              <div className="flex-1 flex items-center gap-2.5 px-3">
+                <Search className="w-5 h-5 text-slate-400 shrink-0" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Procurar produtos, e-books, cursos ou lojas..."
+                  className="w-full py-2.5 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    aria-label="Limpar pesquisa"
+                    className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              <div className="sm:border-l border-slate-200 dark:border-slate-700 sm:pl-2 flex items-center">
+                <MapPin className="w-4 h-4 text-slate-400 ml-2 shrink-0" />
+                <select
+                  value={selectedProvince}
+                  onChange={(e) => setSelectedProvince(e.target.value)}
+                  aria-label="Filtrar por província"
+                  className="bg-transparent py-2.5 pl-1.5 pr-6 text-sm text-slate-700 dark:text-slate-200 dark:[&>option]:bg-slate-900 focus:outline-none w-full sm:w-auto"
+                >
+                  <option value="all">Todo Moçambique</option>
+                  {MOZAMBIQUE_PROVINCES.map((prov) => (
+                    <option key={prov} value={prov}>
+                      {prov}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="submit"
+                className="px-6 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors whitespace-nowrap min-h-[44px]"
+              >
+                Pesquisar
+              </button>
+            </form>
+
+            {/* Fast One-Tap Shortcuts */}
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <span className="text-xs text-slate-400 mr-1">Acesso rápido:</span>
+              {(
+                [
+                  { id: 'digital', label: 'e-Books e Cursos', icon: BookOpen },
+                  { id: 'auriculares', label: 'Auriculares', icon: Headphones },
+                  { id: 'smartphones', label: 'Smartphones', icon: Smartphone },
+                  { id: 'computadores', label: 'Computadores', icon: Laptop },
+                ] as {
+                  id: QuickLineFilter;
+                  label: string;
+                  icon: React.ComponentType<{ className?: string }>;
+                }[]
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = quickLine === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setQuickLine(active ? 'all' : item.id);
+                      setSelectedCategory('all');
+                      document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-orange-500 text-white'
+                        : 'bg-white/10 hover:bg-white/15 text-slate-200'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    {item.label}
+                  </button>
+                );
+              })}
+              <Link
+                to="/servicos"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/90 hover:bg-emerald-600 text-white transition-colors whitespace-nowrap"
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                Serviços e Portfólios
+              </Link>
+            </div>
+          </div>
+
+          {/* Right Anchor: Interactive Showcase of Inclucomerce Store & Merchant Panel */}
+          <div className="lg:col-span-5 rounded-2xl overflow-hidden bg-[#112C52] dark:bg-slate-900 border border-white/10 flex flex-col">
+            <div className="relative h-44 sm:h-48 overflow-hidden bg-slate-900">
+              <img
+                src={INCLUCOMERCE_STORE.bannerUrl}
+                alt="Inclucomerce — Loja Modelo de Eletrónica no MEGABAZZAR"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#112C52] dark:from-slate-900 via-[#112C52]/30 dark:via-slate-900/40 to-transparent" />
+              <div className="absolute bottom-3 left-5 right-5 flex items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-orange-300">
+                    Loja Modelo Interactiva · Maputo
+                  </p>
+                  <h2 className="font-display text-2xl font-bold text-white">Inclucomerce</h2>
+                </div>
+                <span className="text-xs font-mono text-slate-200">/loja/inclucomerce</span>
+              </div>
+            </div>
+
+            <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between">
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Explora a nossa loja fictícia de <strong>auriculares, smartphones e computadores</strong>{' '}
+                para veres exactamente como os clientes compram e como fica o painel de gestão do
+                comerciante.
+              </p>
+
+              <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <Link
+                  to="/loja/inclucomerce"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors min-h-[44px] whitespace-nowrap"
+                >
+                  Visitar Inclucomerce
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  to="/painel-demo"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-semibold transition-colors min-h-[44px] whitespace-nowrap"
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  Ver Painel
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Content Container */}
+      <div id="catalogo" className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-16">
+        {/* SECTION 2: Product Catalogue with Streamlined Filter Toolbar */}
+        <section>
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+                Produtos Físicos e Digitais
+              </h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 tabular-nums">
+                {loading
+                  ? 'A sincronizar catálogo...'
+                  : `${filteredProducts.length} oferta(s) encontrada(s) · Pagamento directo ao vendedor`}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Segmented Offer Filter */}
+              <div className="inline-flex items-center gap-1 p-1 bg-slate-200/75 dark:bg-slate-800 rounded-xl overflow-x-auto max-w-full">
+                {(
+                  [
+                    { id: 'all', label: 'Todos' },
+                    { id: 'physical', label: 'Físicos' },
+                    { id: 'digital', label: 'Digitais (e-Books & Cursos)' },
+                    { id: 'auriculares', label: 'Auriculares' },
+                    { id: 'smartphones', label: 'Smartphones' },
+                    { id: 'computadores', label: 'Computadores' },
+                  ] as { id: QuickLineFilter; label: string }[]
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setQuickLine(item.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      quickLine === item.id
+                        ? 'bg-white dark:bg-slate-700 text-[#0B1F3A] dark:text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                aria-label="Filtrar por categoria"
+                className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 min-h-[38px]"
+              >
+                <option value="all">Todas as Categorias</option>
+                {categories.map((cat) => (
+                  <option key={cat.slug} value={cat.slug}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as CatalogSort)}
+                aria-label="Ordenar produtos"
+                className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 min-h-[38px]"
+              >
+                <option value="featured">Ordenar: Destaque</option>
+                <option value="popular">Mais Vendidos</option>
+                <option value="price_asc">Menor Preço</option>
+                <option value="price_desc">Maior Preço</option>
+              </select>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:text-orange-700 px-2 py-1 whitespace-nowrap"
+                >
+                  Limpar filtros
+                </button>
+              )}
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                <div
+                  key={i}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl overflow-hidden animate-pulse"
+                >
+                  <div className="aspect-[4/3] bg-slate-200 dark:bg-slate-800" />
+                  <div className="p-3 sm:p-4 space-y-2.5">
+                    <div className="h-3 w-20 bg-slate-200 dark:bg-slate-800 rounded" />
+                    <div className="h-4 w-3/4 bg-slate-200 dark:bg-slate-800 rounded" />
+                    <div className="h-5 w-1/2 bg-slate-200 dark:bg-slate-800 rounded" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="mt-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
+              <Tag className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+              <h3 className="mt-3 font-display text-xl font-bold text-slate-900 dark:text-white">
+                Nenhum produto corresponde aos filtros actuais
+              </h3>
+              <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                Experimenta limpar a pesquisa ou mudar de categoria para ver todos os produtos.
+              </p>
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="mt-5 px-5 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold hover:bg-[#112C52] dark:hover:bg-orange-600"
+              >
+                Mostrar Todos os Produtos
+              </button>
+            </div>
+          ) : (
+            <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
+              {filteredProducts.map((product) => {
+                const subLabel =
+                  'subcategoryLabel' in product
+                    ? (product as { subcategoryLabel?: string }).subcategoryLabel
+                    : undefined;
+                return (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    categoryName={
+                      subLabel ||
+                      categoryNameMap.get(product.categoryId) ||
+                      (isDemoProductId(product.id) ? 'Eletrónica' : undefined)
+                    }
+                  />
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* SECTION 2.5: Prestadores de Serviços & Portfólios Spotlight */}
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-8 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <p className="text-xs font-semibold text-orange-600 dark:text-orange-400">
+                Serviços Profissionais e Domésticos · Portfólio Real
+              </p>
+              <h2 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+                Prestadores de Serviços em Moçambique
+              </h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300 max-w-2xl">
+                Jardineiros, babás, empregadas domésticas, diaristas, canalizadores, carpinteiros,
+                pedreiros, arquitectos e mais — vê fotos reais dos trabalhos e contacta directamente.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                to="/servicos"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-slate-800 hover:bg-[#112C52] dark:hover:bg-slate-700 text-white text-xs sm:text-sm font-semibold whitespace-nowrap"
+              >
+                Explorar Serviços
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                to="/abrir-loja?tipo=servicos"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-orange-500 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 text-xs sm:text-sm font-semibold whitespace-nowrap"
+              >
+                Registar Meu Serviço
+              </Link>
+            </div>
+          </div>
+
+          {/* Quick Profession Links */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {SERVICE_PROFESSIONS.slice(0, 10).map((prof) => (
+              <Link
+                key={prof.slug}
+                to="/servicos"
+                className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-orange-50 dark:hover:bg-orange-500/15 hover:text-orange-700 dark:hover:text-orange-300 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors"
+              >
+                {prof.name}
+              </Link>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {serviceProviders.map((provider) => {
+              const profLabel = getServiceProfessionName(provider.serviceCategory);
+              return (
+                <div
+                  key={provider.slug}
+                  className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col bg-slate-50/40 dark:bg-slate-950/60 hover:shadow-sm transition-shadow"
+                >
+                  <Link
+                    to={`/loja/${provider.slug}`}
+                    className="block h-36 bg-[#0B1F3A] overflow-hidden"
+                  >
+                    {isSafeImageUrl(provider.bannerUrl) ? (
+                      <img
+                        src={provider.bannerUrl}
+                        alt={provider.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-[#0B1F3A] to-[#1A3E70] flex items-center justify-center">
+                        <Briefcase className="w-8 h-8 text-white/40" />
+                      </div>
+                    )}
+                  </Link>
+                  <div className="p-4 flex-1 flex flex-col">
+                    <p className="text-xs font-semibold text-orange-600 dark:text-orange-400">
+                      {profLabel} · {provider.province}
+                    </p>
+                    <Link
+                      to={`/loja/${provider.slug}`}
+                      className="mt-1 font-display text-base font-bold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 line-clamp-1"
+                    >
+                      {provider.name}
+                    </Link>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                      {provider.description}
+                    </p>
+                    <div className="mt-auto pt-3 flex items-center justify-between gap-2 text-xs">
+                      <Link
+                        to={`/loja/${provider.slug}`}
+                        className="font-semibold text-[#0B1F3A] dark:text-sky-300 hover:text-orange-600 dark:hover:text-orange-400"
+                      >
+                        Ver Portfólio →
+                      </Link>
+                      {provider.whatsapp && (
+                        <a
+                          href={buildWhatsAppLink(
+                            provider.whatsapp,
+                            `Olá ${provider.name}, vi o teu perfil de ${profLabel} no MEGABAZZAR.`
+                          )}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          WhatsApp
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="rounded-2xl bg-[#0B1F3A] dark:bg-slate-800/80 dark:border dark:border-slate-700 text-white p-5 flex flex-col justify-between">
+              <div>
+                <p className="text-xs font-semibold text-orange-400">
+                  Jardineiro, Babá, Pedreiro, Arquitecto...
+                </p>
+                <h3 className="mt-2 font-display text-lg font-bold">
+                  Tens um serviço ou ofício para oferecer?
+                </h3>
+                <p className="mt-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  Cria a tua página profissional com galeria de fotos dos teus trabalhos e recebe
+                  clientes directos em toda a tua província.
+                </p>
+              </div>
+              <Link
+                to="/abrir-loja?tipo=servicos"
+                className="mt-5 w-full py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-semibold text-center transition-colors"
+              >
+                Cadastrar Prestador de Serviço
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 3: Featured Stores (Real Approved + Inclucomerce Showcase) */}
+        <section>
+          <div className="flex items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+                Lojas no MEGABAZZAR
+              </h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                Cada loja opera com endereço próprio, identidade visual e painel independente.
+              </p>
+            </div>
+            <Link
+              to="/lojas"
+              className="text-sm font-semibold text-[#0B1F3A] dark:text-sky-300 hover:text-orange-600 dark:hover:text-orange-400 inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              Ver todas
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+
+          <div className="mt-7 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {stores.map((store) => {
+              const demo = isDemoStoreSlug(store.slug);
+              return (
+                <div
+                  key={store.slug}
+                  className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden hover:shadow-md transition-all flex flex-col"
+                >
+                  <Link to={`/loja/${store.slug}`} className="block h-36 bg-[#0B1F3A] overflow-hidden">
+                    {isSafeImageUrl(store.bannerUrl) ? (
+                      <img
+                        src={store.bannerUrl}
+                        alt={store.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-[#0B1F3A] to-[#1A3E70]" />
+                    )}
+                  </Link>
+                  <div className="p-5 flex-1 flex flex-col">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden flex items-center justify-center shrink-0">
+                        {isSafeImageUrl(store.logoUrl) ? (
+                          <img
+                            src={store.logoUrl}
+                            alt={store.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <StoreIcon className="w-5 h-5 text-[#0B1F3A] dark:text-slate-200" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <Link
+                          to={`/loja/${store.slug}`}
+                          className="font-display text-lg font-bold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 block truncate"
+                        >
+                          {store.name}
+                        </Link>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {store.province}
+                          {demo ? ' · Loja Demonstração' : ` · ${categoryNameMap.get(store.category) || store.category}`}
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
+                      {store.description}
+                    </p>
+
+                    <div className="mt-auto pt-4 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800">
+                      <Link
+                        to={`/loja/${store.slug}`}
+                        className="text-xs font-semibold text-[#0B1F3A] dark:text-sky-300 hover:text-orange-600 dark:hover:text-orange-400"
+                      >
+                        Abrir Vitrine →
+                      </Link>
+                      {demo ? (
+                        <Link
+                          to="/painel-demo"
+                          className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:text-orange-700 inline-flex items-center gap-1"
+                        >
+                          <LayoutDashboard className="w-3.5 h-3.5" />
+                          Ver Painel
+                        </Link>
+                      ) : (
+                        <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
+                          /loja/{store.slug}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Callout Card to Open Your Own Real Store */}
+            <div className="bg-[#0B1F3A] dark:bg-slate-900 dark:border dark:border-slate-800 text-white rounded-2xl p-6 flex flex-col justify-between">
+              <div>
+                <p className="text-xs font-semibold text-orange-400">Para Comerciantes</p>
+                <h3 className="mt-2 font-display text-xl font-bold">
+                  Queres uma loja como a Inclucomerce?
+                </h3>
+                <p className="mt-2 text-sm text-slate-300 leading-relaxed">
+                  Cria a tua loja independente em Moçambique, publica os teus produtos e recebe
+                  100% do valor das tuas vendas sem comissões.
+                </p>
+              </div>
+              <div className="mt-6 flex flex-col gap-2.5">
+                <Link
+                  to="/abrir-loja"
+                  className="w-full py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold text-center transition-colors"
+                >
+                  Abrir Minha Loja Agora
+                </Link>
+                <Link
+                  to="/painel-demo"
+                  className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold text-center transition-colors"
+                >
+                  Explorar Painel Exemplo
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 4: Transparent Subscription Plans (0% Sales Commission) */}
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-10">
+          <div className="max-w-3xl">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+              Assinatura simples, 0% de comissão sobre vendas
+            </h2>
+            <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+              O cliente paga directamente ao comerciante via M-Pesa, e-Mola, mKesh ou na entrega.
+              Pague apenas a assinatura fixa da sua loja.
+            </p>
+          </div>
+
+          <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Plano Mensal</p>
+              <p className="mt-2 font-display text-3xl font-bold text-[#0B1F3A] dark:text-white tabular-nums">
+                {formatMZN(platformSettings.monthlyPrice)}
+              </p>
+              <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+                Válido por {platformSettings.monthlyDurationDays} dias
+              </p>
+              <ul className="mt-5 space-y-2.5 text-sm text-slate-700 dark:text-slate-300">
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  Endereço próprio /loja/tua-loja
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  0% de comissão em todas as vendas
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  Recebimento directo M-Pesa, e-Mola e mKesh
+                </li>
+              </ul>
+            </div>
+
+            <div className="p-6 rounded-xl border-2 border-orange-500 bg-white dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-orange-600 dark:text-orange-400">
+                  Plano Trimestral
+                </p>
+                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  Mais Económico
+                </span>
+              </div>
+              <p className="mt-2 font-display text-3xl font-bold text-[#0B1F3A] dark:text-white tabular-nums">
+                {formatMZN(platformSettings.quarterlyPrice)}
+              </p>
+              <p className="text-sm text-emerald-700 dark:text-emerald-400 font-medium mt-1 tabular-nums">
+                {platformSettings.quarterlyDurationDays} dias · Poupa{' '}
+                {formatMZN(Math.max(0, quarterlySavings))} face a 3 mensalidades
+              </p>
+              <ul className="mt-5 space-y-2.5 text-sm text-slate-700 dark:text-slate-300">
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  Tudo do Plano Mensal por 90 dias contínuos
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  Equivalente a {formatMZN(Math.round(platformSettings.quarterlyPrice / 3))}/mês
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  Lembretes automáticos antes da renovação
+                </li>
+              </ul>
+            </div>
+
+            <div className="p-6 rounded-xl bg-[#0B1F3A] dark:bg-slate-800/80 dark:border dark:border-slate-700 text-white flex flex-col justify-between">
+              <div>
+                <ShieldCheck className="w-7 h-7 text-orange-400" />
+                <h3 className="mt-3 font-display text-xl font-bold">
+                  Verificação Humana de Assinaturas
+                </h3>
+                <p className="mt-2 text-sm text-slate-300 leading-relaxed">
+                  Contactos oficiais:{' '}
+                  <strong className="font-mono text-white">
+                    {platformSettings.officialContact1}
+                  </strong>{' '}
+                  e{' '}
+                  <strong className="font-mono text-white">
+                    {platformSettings.officialContact2}
+                  </strong>
+                  . Após enviar o comprovativo no painel, a equipa confirma na carteira oficial e
+                  activa a loja.
+                </p>
+              </div>
+              <Link
+                to="/abrir-loja"
+                className="mt-6 w-full py-3 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold text-center transition-colors"
+              >
+                Criar a Minha Loja
+              </Link>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};

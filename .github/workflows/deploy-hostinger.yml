@@ -1,0 +1,39 @@
+name: Deploy MEGABAZZAR to Hostinger (FTPS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    # Runs automatically only when HOSTINGER_FTP_SERVER secret is configured
+    if: ${{ secrets.HOSTINGER_FTP_SERVER != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Verify TypeScript and Firestore rules
+        run: npm run lint && npm run lint:rules
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Deploy dist/ to Hostinger public_html
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.HOSTINGER_FTP_SERVER }}
+          username: ${{ secrets.HOSTINGER_FTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
+          local-dir: ./dist/
+          server-dir: ${{ secrets.HOSTINGER_SERVER_DIR || '/public_html/' }}
+          protocol: ftps

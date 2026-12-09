@@ -1,0 +1,8 @@
+{
+  "name": "MEGABAZZAR — O Comércio Moçambicano num Só Lugar",
+  "description": "Marketplace multiloja para o comércio moçambicano. Lojas independentes, 0% de comissão sobre vendas, pagamentos directos via M-Pesa, e-Mola e mKesh. Planos de 175 MT/mês ou 300 MT/trimestre.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

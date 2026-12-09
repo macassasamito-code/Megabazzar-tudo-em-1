@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-MZ">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        try {
+          var fetchDesc = Object.getOwnPropertyDescriptor(window, 'fetch');
+          if (fetchDesc && fetchDesc.configurable && typeof fetchDesc.get === 'function' && !fetchDesc.set) {
+            var currentFetch = fetchDesc.get;
+            Object.defineProperty(window, 'fetch', {
+              configurable: true,
+              enumerable: fetchDesc.enumerable,
+              get: function () {
+                return currentFetch.call(window);
+              },
+              set: function () {},
+            });
+          }
+        } catch (_e) {}
+
+        window.addEventListener(
+          'error',
+          function (event) {
+            var src = (event && event.filename) || '';
+            var msg = (event && event.message) || '';
+            if (
+              src.indexOf('chrome-extension://') === 0 ||
+              msg.indexOf('Cannot set property fetch of #<Window>') !== -1
+            ) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+
+        try {
+          var savedTheme = window.localStorage.getItem('megabazzar_theme');
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (_e2) {}
+      })();
+    </script>
+    <title>MEGABAZZAR — O comércio moçambicano num só lugar</title>
+    <meta
+      name="description"
+      content="Marketplace multiloja para o comércio moçambicano. A tua loja. Os teus clientes. O teu negócio. 0% de comissão sobre vendas."
+    />
+    <meta property="og:title" content="MEGABAZZAR — O comércio moçambicano num só lugar" />
+    <meta
+      property="og:description"
+      content="Lojas online independentes em Moçambique com 0% de comissão. Pagamentos directos via M-Pesa, e-Mola e mKesh."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#0B1F3A" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="MEGABAZZAR" />
+    <link rel="icon" type="image/png" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-orange-500 selection:text-white transition-colors duration-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

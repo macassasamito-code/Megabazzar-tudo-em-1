@@ -1,0 +1,31 @@
+name: MEGABAZZAR CI Build Check
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: TypeScript type check
+        run: npm run lint
+
+      - name: Verify Firestore security rules
+        run: npm run lint:rules
+
+      - name: Build production bundle (dist/)
+        run: npm run build

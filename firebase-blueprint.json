@@ -1,0 +1,538 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated user account and private profile data (PII isolated to owner and admin).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "role": { "type": "string", "enum": ["CUSTOMER", "MERCHANT", "SUPER_ADMIN"] },
+        "province": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "favoriteProductIds": { "type": "array", "description": "Max 100 product IDs saved by customer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted registry of SUPER_ADMIN UIDs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "MerchantProfile": {
+      "title": "MerchantProfile",
+      "description": "Private registration profile for a merchant operating a store.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 30 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "province": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "SUSPENDED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fullName", "businessName", "phone", "email", "location", "category", "status", "createdAt", "updatedAt"]
+    },
+    "Store": {
+      "title": "Store",
+      "description": "Independent online storefront operated by a merchant.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
+        "logoUrl": { "type": "string", "maxLength": 200000 },
+        "bannerUrl": { "type": "string", "maxLength": 300000 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "contactPhone": { "type": "string", "maxLength": 30 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "whatsapp": { "type": "string", "maxLength": 30 },
+        "province": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
+        "storeType": { "type": "string", "enum": ["PRODUCTS", "SERVICES", "DIGITAL", "HYBRID"] },
+        "serviceCategory": { "type": "string", "maxLength": 80 },
+        "serviceRateLabel": { "type": "string", "maxLength": 100 },
+        "serviceExperience": { "type": "string", "maxLength": 120 },
+        "openingHours": { "type": "string", "maxLength": 200 },
+        "pickupEnabled": { "type": "boolean" },
+        "localDeliveryEnabled": { "type": "boolean" },
+        "deliveryFee": { "type": "number" },
+        "deliveryAreas": { "type": "string", "maxLength": 300 },
+        "estimatedDeliveryTime": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["PENDING_APPROVAL", "APPROVED", "REJECTED", "SUSPENDED"] },
+        "subscriptionStatus": { "type": "string", "enum": ["PENDING_PAYMENT", "UNDER_REVIEW", "ACTIVE", "REJECTED", "EXPIRED", "SUSPENDED"] },
+        "subscriptionExpiresAt": { "type": "string", "format": "date-time" },
+        "featured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "slug", "description", "whatsapp", "province", "location", "category", "status", "subscriptionStatus", "featured", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Marketplace product category.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "sortOrder": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "name", "sortOrder", "active", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Product published in a merchant storefront.",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeSlug": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
+        "storeName": { "type": "string", "maxLength": 100 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "categoryId": { "type": "string", "maxLength": 80 },
+        "productType": { "type": "string", "enum": ["PHYSICAL", "DIGITAL"] },
+        "digitalFormat": { "type": "string", "maxLength": 80 },
+        "digitalAccessInfo": { "type": "string", "maxLength": 600 },
+        "price": { "type": "number" },
+        "discountPrice": { "type": "number" },
+        "stock": { "type": "number" },
+        "variations": { "type": "array", "description": "Up to 20 variation labels" },
+        "imageUrls": { "type": "array", "description": "Up to 5 image URLs/data URIs" },
+        "province": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 200 },
+        "isActive": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "salesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "storeSlug", "storeName", "ownerId", "name", "description", "categoryId", "price", "stock", "isActive", "isFeatured", "salesCount", "createdAt", "updatedAt"]
+    },
+    "ServicePortfolioItem": {
+      "title": "ServicePortfolioItem",
+      "description": "Portfolio image and showcase item published by a registered service provider.",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeSlug": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
+        "storeName": { "type": "string", "maxLength": 100 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceCategory": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 600 },
+        "imageUrl": { "type": "string", "maxLength": 300000 },
+        "location": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "storeSlug", "storeName", "ownerId", "serviceCategory", "title", "imageUrl", "isActive", "createdAt"]
+    },
+    "ProductImage": {
+      "title": "ProductImage",
+      "description": "Metadata for uploaded product imagery.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "url": { "type": "string", "maxLength": 300000 },
+        "altText": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "storeId", "ownerId", "url", "createdAt"]
+    },
+    "Cart": {
+      "title": "Cart",
+      "description": "Customer multi-store shopping cart root document.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "updatedAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Single product line item in a customer cart.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeSlug": { "type": "string", "maxLength": 64 },
+        "storeName": { "type": "string", "maxLength": 100 },
+        "merchantOwnerId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "unitPrice": { "type": "number" },
+        "quantity": { "type": "number" },
+        "variation": { "type": "string", "maxLength": 80 },
+        "imageUrl": { "type": "string", "maxLength": 300000 },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "productId", "storeId", "storeName", "merchantOwnerId", "productName", "unitPrice", "quantity", "addedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Per-merchant customer order with direct merchant payment tracking.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 30 },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "maxLength": 100 },
+        "storeWhatsapp": { "type": "string", "maxLength": 30 },
+        "merchantOwnerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemsCount": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "total": { "type": "number" },
+        "deliveryMethod": { "type": "string", "enum": ["PICKUP", "LOCAL_DELIVERY"] },
+        "deliveryProvince": { "type": "string", "maxLength": 80 },
+        "deliveryCity": { "type": "string", "maxLength": 80 },
+        "deliveryNeighborhood": { "type": "string", "maxLength": 120 },
+        "deliveryReference": { "type": "string", "maxLength": 240 },
+        "deliveryInstructions": { "type": "string", "maxLength": 300 },
+        "paymentMethod": { "type": "string", "enum": ["M-Pesa", "e-Mola", "mKesh", "Pagamento na Entrega"] },
+        "merchantPaymentNumber": { "type": "string", "maxLength": 40 },
+        "paymentReference": { "type": "string", "maxLength": 120 },
+        "paymentConfirmationMessage": { "type": "string", "maxLength": 1500 },
+        "paymentStatus": { "type": "string", "enum": ["PENDING", "PROOF_SUBMITTED", "CONFIRMED", "FAILED"] },
+        "deliveryStatus": { "type": "string", "enum": ["AWAITING_CONFIRMATION", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "customerId", "customerName", "customerPhone", "storeId", "storeName", "merchantOwnerId", "itemsCount", "subtotal", "deliveryFee", "total", "deliveryMethod", "paymentMethod", "paymentStatus", "deliveryStatus", "createdAt", "updatedAt"]
+    },
+    "OrderItem": {
+      "title": "OrderItem",
+      "description": "Purchased product item belonging to an order.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantOwnerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "variation": { "type": "string", "maxLength": 80 },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "totalPrice": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 300000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "customerId", "merchantOwnerId", "storeId", "productId", "productName", "quantity", "unitPrice", "totalPrice", "createdAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Direct customer-to-merchant payment record (never collected by platform).",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "maxLength": 100 },
+        "merchantOwnerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "provider": { "type": "string", "enum": ["M-Pesa", "e-Mola", "mKesh", "Pagamento na Entrega"] },
+        "merchantDestinationNumber": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "transactionReference": { "type": "string", "maxLength": 120 },
+        "confirmationMessage": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["PENDING", "PROOF_SUBMITTED", "CONFIRMED", "FAILED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "customerId", "storeId", "merchantOwnerId", "provider", "amount", "status", "createdAt", "updatedAt"]
+    },
+    "MerchantPaymentAccount": {
+      "title": "MerchantPaymentAccount",
+      "description": "Direct mobile money numbers configured independently by each merchant.",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mpesaNumber": { "type": "string", "maxLength": 30 },
+        "mpesaAccountName": { "type": "string", "maxLength": 120 },
+        "emolaNumber": { "type": "string", "maxLength": 30 },
+        "emolaAccountName": { "type": "string", "maxLength": 120 },
+        "mkeshNumber": { "type": "string", "maxLength": 30 },
+        "mkeshAccountName": { "type": "string", "maxLength": 120 },
+        "acceptsCashOnDelivery": { "type": "boolean" },
+        "instructions": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "ownerId", "updatedAt"]
+    },
+    "PaymentProvider": {
+      "title": "PaymentProvider",
+      "description": "Mozambican mobile money provider capability metadata (M-Pesa, e-Mola, mKesh).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "enum": ["MPESA", "EMOLA", "MKESH"] },
+        "name": { "type": "string", "maxLength": 60 },
+        "operator": { "type": "string", "maxLength": 80 },
+        "mode": { "type": "string", "enum": ["DIRECT_MANUAL_VERIFICATION", "API_INTEGRATED"] },
+        "supportsAutomaticMerchantSettlement": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "operator", "mode", "supportsAutomaticMerchantSettlement", "updatedAt"]
+    },
+    "PaymentWebhook": {
+      "title": "PaymentWebhook",
+      "description": "Audit log for operator payment webhooks (admin/server only).",
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string", "maxLength": 40 },
+        "eventType": { "type": "string", "maxLength": 80 },
+        "reference": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "maxLength": 40 },
+        "receivedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["provider", "eventType", "status", "receivedAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Merchant store subscription status and expiration lifecycle.",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "maxLength": 100 },
+        "merchantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantName": { "type": "string", "maxLength": 120 },
+        "planType": { "type": "string", "enum": ["MONTHLY", "QUARTERLY"] },
+        "status": { "type": "string", "enum": ["PENDING_PAYMENT", "UNDER_REVIEW", "ACTIVE", "REJECTED", "EXPIRED", "SUSPENDED"] },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "expirationDate": { "type": "string", "maxLength": 40 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "approvedByEmail": { "type": "string", "maxLength": 160 },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "receiptNumber": { "type": "string", "maxLength": 60 },
+        "reminder7dSent": { "type": "boolean" },
+        "reminder3dSent": { "type": "boolean" },
+        "reminder0dSent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "storeName", "merchantId", "planType", "status", "createdAt", "updatedAt"]
+    },
+    "SubscriptionPaymentSubmission": {
+      "title": "SubscriptionPaymentSubmission",
+      "description": "Manual payment proof submitted by a merchant for administrator verification (sensitive financial evidence).",
+      "type": "object",
+      "properties": {
+        "submissionCode": { "type": "string", "maxLength": 40 },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "maxLength": 100 },
+        "merchantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantName": { "type": "string", "maxLength": 120 },
+        "planType": { "type": "string", "enum": ["MONTHLY", "QUARTERLY"] },
+        "durationDays": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["M-Pesa", "e-Mola", "mKesh"] },
+        "destinationNumber": { "type": "string", "maxLength": 30 },
+        "transactionReference": { "type": "string", "maxLength": 120 },
+        "normalizedRefKey": { "type": "string", "maxLength": 128 },
+        "confirmationMessage": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "screenshotDataUrl": { "type": "string", "maxLength": 450000 },
+        "confirmedDeclaration": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["UNDER_REVIEW", "APPROVED", "REJECTED", "INFO_REQUESTED"] },
+        "adminNotes": { "type": "string", "maxLength": 1000 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedByEmail": { "type": "string", "maxLength": 160 },
+        "reviewedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submissionCode", "storeId", "storeName", "merchantId", "merchantName", "planType", "durationDays", "amountPaid", "paymentMethod", "destinationNumber", "confirmationMessage", "confirmedDeclaration", "status", "createdAt", "updatedAt"]
+    },
+    "SubscriptionPayment": {
+      "title": "SubscriptionPayment",
+      "description": "Verified subscription revenue receipt created exclusively by SUPER_ADMIN upon approval.",
+      "type": "object",
+      "properties": {
+        "receiptNumber": { "type": "string", "maxLength": 60 },
+        "submissionId": { "type": "string", "maxLength": 128 },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "maxLength": 100 },
+        "merchantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantName": { "type": "string", "maxLength": 120 },
+        "planType": { "type": "string", "enum": ["MONTHLY", "QUARTERLY"] },
+        "durationDays": { "type": "number" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["M-Pesa", "e-Mola", "mKesh"] },
+        "destinationNumber": { "type": "string", "maxLength": 30 },
+        "transactionReference": { "type": "string", "maxLength": 120 },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "expirationDate": { "type": "string", "maxLength": 40 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "approvedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["receiptNumber", "storeId", "storeName", "merchantId", "planType", "durationDays", "amount", "paymentMethod", "destinationNumber", "startDate", "expirationDate", "approvedBy", "createdAt"]
+    },
+    "UsedTransactionRef": {
+      "title": "UsedTransactionRef",
+      "description": "Unique index preventing reuse of the same transaction reference across subscription submissions.",
+      "type": "object",
+      "properties": {
+        "refKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submissionId": { "type": "string", "maxLength": 128 },
+        "merchantId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["refKey", "submissionId", "merchantId", "createdAt"]
+    },
+    "DeliveryAddress": {
+      "title": "DeliveryAddress",
+      "description": "Customer saved delivery address in Mozambique.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "maxLength": 60 },
+        "province": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "neighborhood": { "type": "string", "maxLength": 120 },
+        "referencePoint": { "type": "string", "maxLength": 240 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "instructions": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "province", "city", "neighborhood", "referencePoint", "phone", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification for customer, merchant, or administrator.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "recipientRole": { "type": "string", "enum": ["CUSTOMER", "MERCHANT", "SUPER_ADMIN"] },
+        "type": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 600 },
+        "link": { "type": "string", "maxLength": 200 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "recipientRole", "type", "title", "message", "read", "createdAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer review for a product or store.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "storeId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "customerId", "customerName", "rating", "comment", "createdAt"]
+    },
+    "Promotion": {
+      "title": "Promotion",
+      "description": "Marketplace promotional banner managed by SUPER_ADMIN.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "ctaLabel": { "type": "string", "maxLength": 60 },
+        "ctaLink": { "type": "string", "maxLength": 200 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "active", "createdAt", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global MEGABAZZAR pricing, durations, and official subscription payment contacts.",
+      "type": "object",
+      "properties": {
+        "monthlyPrice": { "type": "number" },
+        "monthlyDurationDays": { "type": "number" },
+        "quarterlyPrice": { "type": "number" },
+        "quarterlyDurationDays": { "type": "number" },
+        "officialContact1": { "type": "string", "maxLength": 30 },
+        "officialContact2": { "type": "string", "maxLength": 30 },
+        "currency": { "type": "string", "maxLength": 10 },
+        "timezone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthlyPrice", "monthlyDurationDays", "quarterlyPrice", "quarterlyDurationDays", "officialContact1", "officialContact2", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative and security audit log entry.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "enum": ["CUSTOMER", "MERCHANT", "SUPER_ADMIN"] },
+        "action": { "type": "string", "maxLength": 100 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "actorEmail", "actorRole", "action", "targetType", "targetId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/User" }, "description": "Private user account profiles." },
+    "/admins/{adminId}": { "schema": { "$ref": "#/entities/AdminRecord" }, "description": "SUPER_ADMIN registry." },
+    "/merchant_profiles/{merchantId}": { "schema": { "$ref": "#/entities/MerchantProfile" }, "description": "Private merchant registration profiles." },
+    "/stores/{storeId}": { "schema": { "$ref": "#/entities/Store" }, "description": "Independent merchant storefronts." },
+    "/categories/{categoryId}": { "schema": { "$ref": "#/entities/Category" }, "description": "Marketplace categories." },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Merchant physical and digital products catalogue." },
+    "/service_portfolio/{itemId}": { "schema": { "$ref": "#/entities/ServicePortfolioItem" }, "description": "Portfolio showcase images published by service providers." },
+    "/product_images/{imageId}": { "schema": { "$ref": "#/entities/ProductImage" }, "description": "Uploaded product image metadata." },
+    "/carts/{userId}": { "schema": { "$ref": "#/entities/Cart" }, "description": "User shopping cart root." },
+    "/carts/{userId}/cart_items/{itemId}": { "schema": { "$ref": "#/entities/CartItem" }, "description": "Items inside a user shopping cart." },
+    "/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Per-merchant customer orders." },
+    "/order_items/{orderItemId}": { "schema": { "$ref": "#/entities/OrderItem" }, "description": "Line items for orders." },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" }, "description": "Direct customer-to-merchant payment records." },
+    "/merchant_payment_accounts/{storeId}": { "schema": { "$ref": "#/entities/MerchantPaymentAccount" }, "description": "Merchant M-Pesa/e-Mola/mKesh receiving accounts." },
+    "/payment_providers/{providerId}": { "schema": { "$ref": "#/entities/PaymentProvider" }, "description": "Mobile money operator provider metadata." },
+    "/payment_webhooks/{webhookId}": { "schema": { "$ref": "#/entities/PaymentWebhook" }, "description": "Operator payment webhook records." },
+    "/subscriptions/{storeId}": { "schema": { "$ref": "#/entities/Subscription" }, "description": "Store subscription state and expiry." },
+    "/subscription_payment_submissions/{submissionId}": { "schema": { "$ref": "#/entities/SubscriptionPaymentSubmission" }, "description": "Manual merchant subscription payment proofs." },
+    "/subscription_payments/{paymentId}": { "schema": { "$ref": "#/entities/SubscriptionPayment" }, "description": "Approved subscription receipts and revenue ledger." },
+    "/used_transaction_refs/{refKey}": { "schema": { "$ref": "#/entities/UsedTransactionRef" }, "description": "Duplicate transaction reference guard." },
+    "/delivery_addresses/{addressId}": { "schema": { "$ref": "#/entities/DeliveryAddress" }, "description": "Customer saved Mozambican delivery addresses." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "In-app notifications." },
+    "/reviews/{reviewId}": { "schema": { "$ref": "#/entities/Review" }, "description": "Customer store and product reviews." },
+    "/promotions/{promotionId}": { "schema": { "$ref": "#/entities/Promotion" }, "description": "Admin-managed marketplace promotions." },
+    "/platform_settings/{settingId}": { "schema": { "$ref": "#/entities/PlatformSettings" }, "description": "Global platform pricing and official payment contacts." },
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable security and admin audit trail." }
+  }
+}

@@ -1,0 +1,39 @@
+# MEGABAZZAR — Hostinger (LiteSpeed / Apache) SPA + PWA Configuration
+Options -MultiViews
+RewriteEngine On
+
+# 1. Force HTTPS safely (prevents redirect loops behind proxy/Cloudflare SSL)
+RewriteCond %{HTTPS} !=on
+RewriteCond %{HTTP:X-Forwarded-Proto} !https
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# 2. Serve existing files and directories directly (assets, images, manifest, sw.js)
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# 3. Route all client-side React Router paths (/loja/:slug, /painel-demo, /admin, etc.) to index.html
+RewriteRule ^ index.html [L]
+
+# 4. Security headers (compatible with Firebase signInWithPopup)
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"
+</IfModule>
+
+# 5. Cache control: never cache HTML / Service Worker / Manifest; long-cache hashed assets
+<IfModule mod_headers.c>
+  <FilesMatch "^(index\.html|sw\.js|registerSW\.js|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "\.(js|css|woff2|png|jpg|jpeg|webp|svg|ico)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+</IfModule>
+
+# 6. Compression for faster mobile loading in Mozambique
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json application/manifest+json image/svg+xml
+</IfModule>

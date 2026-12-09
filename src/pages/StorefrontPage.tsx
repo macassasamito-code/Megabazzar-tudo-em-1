@@ -1,0 +1,704 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  AlertTriangle,
+  BookOpen,
+  Briefcase,
+  Camera,
+  Clock,
+  Headphones,
+  Laptop,
+  LayoutDashboard,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Search,
+  Smartphone,
+  Star,
+  Store as StoreIcon,
+  Truck,
+  X,
+} from 'lucide-react';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import { useAuth } from '../context/AuthContext';
+import { fetchStorePortfolio } from '../services/firestoreService';
+import {
+  DEFAULT_CATEGORIES,
+  getServiceProfessionName,
+  STORE_OFFER_TYPE_LABELS,
+  STORE_STATUS_LABELS,
+  SUBSCRIPTION_STATUS_LABELS,
+  type Product,
+  type Review,
+  type ServicePortfolioItem,
+  type Store,
+} from '../types/megabazzar';
+import {
+  getDemoPortfolioByStoreSlug,
+  getDemoStoreBySlug,
+  INCLUCOMERCE_PRODUCTS,
+  INCLUCOMERCE_REVIEWS,
+  INCLUCOMERCE_SLUG,
+  isDemoStoreSlug,
+  type InclucomerceSubcategory,
+} from '../data/inclucomerceDemo';
+import { buildWhatsAppLink, formatDateMZ, formatMZN, isSafeImageUrl } from '../utils/format';
+import { ProductCard } from '../components/ProductCard';
+
+export const StorefrontPage: React.FC = () => {
+  const { storeSlug } = useParams<{ storeSlug: string }>();
+  const { firebaseUser, profile, isAdmin } = useAuth();
+
+  const [store, setStore] = useState<Store | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [portfolio, setPortfolio] = useState<ServicePortfolioItem[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
+  const [lightboxItem, setLightboxItem] = useState<ServicePortfolioItem | null>(null);
+
+  const [storeSearch, setStoreSearch] = useState('');
+  const [subFilter, setSubFilter] = useState<'all' | InclucomerceSubcategory>('all');
+
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+
+  const isDemo = isDemoStoreSlug(storeSlug);
+  const isInclucomerceDemo = storeSlug?.toLowerCase() === INCLUCOMERCE_SLUG;
+
+  useEffect(() => {
+    if (!storeSlug) return;
+    let active = true;
+
+    async function load() {
+      setLoading(true);
+      setUnavailableReason(null);
+
+      const demoStore = getDemoStoreBySlug(storeSlug);
+      if (demoStore) {
+        setStore(demoStore);
+        setProducts(demoStore.slug === INCLUCOMERCE_SLUG ? INCLUCOMERCE_PRODUCTS : []);
+        setPortfolio(getDemoPortfolioByStoreSlug(demoStore.slug));
+        setReviews(demoStore.slug === INCLUCOMERCE_SLUG ? INCLUCOMERCE_REVIEWS : []);
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const snap = await getDoc(doc(db, 'stores', storeSlug!));
+        if (!active) return;
+        if (!snap.exists()) {
+          setStore(null);
+          setUnavailableReason('Esta loja ou prestador não foi encontrado no MEGABAZZAR.');
+          return;
+        }
+        const loadedStore = { id: snap.id, ...(snap.data() as Omit<Store, 'id'>) };
+        setStore(loadedStore);
+
+        const [prodsSnap, revsSnap, portfolioItems] = await Promise.all([
+          getDocs(
+            query(
+              collection(db, 'products'),
+              where('storeId', '==', loadedStore.slug),
+              where('isActive', '==', true)
+            )
+          ),
+          getDocs(query(collection(db, 'reviews'), where('storeId', '==', loadedStore.slug))),
+          fetchStorePortfolio(loadedStore.slug),
+        ]);
+
+        if (!active) return;
+        setProducts(
+          prodsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
+        );
+        setPortfolio(portfolioItems);
+        setReviews(
+          revsSnap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Review, 'id'>) }))
+            .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))
+        );
+      } catch (err) {
+        if (active) {
+          setStore(null);
+          setUnavailableReason(
+            'Esta loja está temporariamente indisponível (pendente de aprovação ou assinatura expirada).'
+          );
+        }
+        console.warn('Storefront load:', err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [storeSlug]);
+
+  const filteredProducts = useMemo(() => {
+    const q = storeSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      if (subFilter !== 'all') {
+        const sub = 'subcategory' in p ? (p as { subcategory?: string }).subcategory : undefined;
+        if (sub !== subFilter) return false;
+      }
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+      );
+    });
+  }, [products, storeSearch, subFilter]);
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!store || !comment.trim()) return;
+
+    if (isDemo) {
+      setReviews((prev) => [
+        {
+          id: `demo-rev-${Date.now()}`,
+          storeId: store.slug,
+          customerId: firebaseUser?.uid || 'visitante',
+          customerName: profile?.fullName || firebaseUser?.displayName || 'Visitante (Simulação)',
+          rating,
+          comment: comment.trim().slice(0, 800),
+        },
+        ...prev,
+      ]);
+      setComment('');
+      return;
+    }
+
+    if (!firebaseUser) return;
+    setSubmittingReview(true);
+    const id = `rev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    try {
+      const payload = {
+        storeId: store.slug,
+        customerId: firebaseUser.uid,
+        customerName: (profile?.fullName || firebaseUser.displayName || 'Cliente').slice(0, 120),
+        rating,
+        comment: comment.trim().slice(0, 800),
+        createdAt: serverTimestamp(),
+      };
+      await setDoc(doc(db, 'reviews', id), payload);
+      setReviews((prev) => [
+        {
+          id,
+          storeId: store.slug,
+          customerId: firebaseUser.uid,
+          customerName: payload.customerName,
+          rating,
+          comment: payload.comment,
+        },
+        ...prev,
+      ]);
+      setComment('');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `reviews/${id}`);
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
+        <div className="h-56 rounded-2xl bg-slate-200 dark:bg-slate-800 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (!store) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center">
+        <StoreIcon className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto" />
+        <h1 className="mt-4 font-display text-2xl font-bold text-slate-900 dark:text-white">
+          Vitrine Indisponível
+        </h1>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{unavailableReason}</p>
+        <Link
+          to="/lojas"
+          className="mt-6 inline-flex items-center px-5 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold"
+        >
+          Explorar Lojas Activas
+        </Link>
+      </div>
+    );
+  }
+
+  const isPubliclyActive =
+    store.status === 'APPROVED' && store.subscriptionStatus === 'ACTIVE';
+  const categoryName =
+    DEFAULT_CATEGORIES.find((c) => c.slug === store.category)?.name || store.category;
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 pb-20 lg:pb-16 transition-colors duration-200">
+      {isDemo && (
+        <div className="bg-[#0B1F3A] dark:bg-[#061224] text-white border-b border-white/10">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm">
+            <p className="text-slate-200">
+              <strong className="text-orange-400">
+                {store.storeType === 'SERVICES' ? 'Perfil Exemplo de Serviços:' : 'Loja Demonstração:'}
+              </strong>{' '}
+              {store.storeType === 'SERVICES'
+                ? 'Este é um exemplo de como prestadores de serviços apresentam o seu trabalho e portfólio no MEGABAZZAR.'
+                : 'A Inclucomerce é um exemplo de loja de produtos físicos e digitais para mostrar como funciona o MEGABAZZAR.'}
+            </p>
+            <Link
+              to={isInclucomerceDemo ? '/painel-demo' : '/abrir-loja?tipo=servicos'}
+              className="inline-flex items-center gap-1.5 font-semibold text-white underline underline-offset-2 whitespace-nowrap shrink-0"
+            >
+              <LayoutDashboard className="w-4 h-4 text-orange-400" />
+              {isInclucomerceDemo ? 'Ver Painel desta Loja →' : 'Criar Meu Perfil de Serviços →'}
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {!isDemo && !isPubliclyActive && (isAdmin || firebaseUser?.uid === store.ownerId) && (
+        <div className="bg-amber-600 text-white">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-4 text-xs sm:text-sm">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Pré-visualização privada: Estado da loja{' '}
+                <strong>{STORE_STATUS_LABELS[store.status]}</strong> · Assinatura{' '}
+                <strong>{SUBSCRIPTION_STATUS_LABELS[store.subscriptionStatus]}</strong>. Ainda não
+                visível ao público.
+              </span>
+            </div>
+            <Link to="/comerciante?tab=assinatura" className="underline font-semibold shrink-0">
+              Gerir Assinatura
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Storefront Banner & Identity */}
+      <section className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+        <div className="h-48 sm:h-64 bg-[#0B1F3A] relative overflow-hidden">
+          {isSafeImageUrl(store.bannerUrl) ? (
+            <img
+              src={store.bannerUrl}
+              alt={store.name}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-[#0B1F3A] via-[#112C52] to-[#1A3E70]" />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 -mt-12 relative z-10">
+            <div className="flex items-end gap-4">
+              <div className="w-24 h-24 rounded-2xl bg-[#0B1F3A] border-4 border-white dark:border-slate-900 shadow-lg overflow-hidden flex items-center justify-center shrink-0">
+                {isSafeImageUrl(store.logoUrl) ? (
+                  <img
+                    src={store.logoUrl}
+                    alt={store.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="font-display text-2xl font-extrabold text-white tracking-tight">
+                    {store.name.slice(0, 2).toUpperCase()}
+                  </span>
+                )}
+              </div>
+              <div className="pb-1">
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+                  {store.name}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
+                  {store.serviceCategory
+                    ? getServiceProfessionName(store.serviceCategory)
+                    : categoryName}{' '}
+                  · {store.province} · {store.location}
+                </p>
+                {(store.storeType || store.serviceRateLabel || store.serviceExperience) && (
+                  <p className="text-xs text-orange-600 dark:text-orange-400 font-semibold mt-1">
+                    {store.storeType ? STORE_OFFER_TYPE_LABELS[store.storeType] : ''}
+                    {store.serviceRateLabel ? ` · ${store.serviceRateLabel}` : ''}
+                    {store.serviceExperience ? ` · ${store.serviceExperience}` : ''}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {isInclucomerceDemo && (
+                <Link
+                  to="/painel-demo"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors min-h-[44px]"
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  Ver Painel do Comerciante
+                </Link>
+              )}
+              {store.whatsapp && (
+                <a
+                  href={buildWhatsAppLink(
+                    store.whatsapp,
+                    `Olá ${store.name}, vi a vossa loja no MEGABAZZAR.`
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors min-h-[44px]"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  WhatsApp
+                </a>
+              )}
+              {store.contactPhone && (
+                <a
+                  href={`tel:${store.contactPhone}`}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-sm font-medium min-h-[44px]"
+                >
+                  <Phone className="w-4 h-4" />
+                  {store.contactPhone}
+                </a>
+              )}
+            </div>
+          </div>
+
+          <p className="mt-5 text-sm sm:text-base text-slate-700 dark:text-slate-300 max-w-3xl leading-relaxed">
+            {store.description}
+          </p>
+
+          <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5 border-t border-slate-100 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-300">
+            <div className="flex items-start gap-2.5">
+              <MapPin className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-slate-900 dark:text-white">Localização</p>
+                <p>
+                  {store.province} — {store.location}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <Clock className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-slate-900 dark:text-white">
+                  Horário de Atendimento
+                </p>
+                <p>{store.openingHours || 'Consulte a loja via WhatsApp'}</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <Truck className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-slate-900 dark:text-white">
+                  Entrega e Levantamento
+                </p>
+                <p>
+                  {store.localDeliveryEnabled
+                    ? `Entrega local (${formatMZN(store.deliveryFee || 0)}) · ${
+                        store.estimatedDeliveryTime || 'A combinar'
+                      }`
+                    : 'Apenas levantamento na loja'}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Store Portfolio + Products */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-10 space-y-12">
+        {/* Service Provider Portfolio Section */}
+        {(portfolio.length > 0 || store.storeType === 'SERVICES') && (
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-8 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <p className="text-xs font-semibold text-orange-600 dark:text-orange-400 flex items-center gap-1.5">
+                  <Camera className="w-3.5 h-3.5" />
+                  Portfólio de Trabalhos Realizados
+                </p>
+                <h2 className="mt-1 font-display text-2xl font-bold text-slate-900 dark:text-white">
+                  Galeria de Serviços ({portfolio.length})
+                </h2>
+              </div>
+              {store.serviceRateLabel && (
+                <span className="text-xs sm:text-sm font-semibold text-[#0B1F3A] dark:text-slate-200 flex items-center gap-1.5">
+                  <Briefcase className="w-4 h-4 text-orange-500" />
+                  {store.serviceRateLabel}
+                </span>
+              )}
+            </div>
+
+            {portfolio.length === 0 ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Este prestador ainda não carregou fotos no portfólio. Contacte directamente via
+                WhatsApp para pedir referências e orçamento.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+                {portfolio.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setLightboxItem(item)}
+                    className="group text-left bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl overflow-hidden hover:shadow-md transition-all flex flex-col"
+                  >
+                    <div className="aspect-[4/3] bg-slate-200 dark:bg-slate-800 overflow-hidden w-full">
+                      <img
+                        src={item.imageUrl}
+                        alt={item.title}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    </div>
+                    <div className="p-3">
+                      <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
+                        {item.title}
+                      </p>
+                      {item.location && (
+                        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {item.location}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {(products.length > 0 || store.storeType !== 'SERVICES') && (
+          <section>
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+                  Catálogo da Loja ({filteredProducts.length})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Pagamento directo via M-Pesa, e-Mola, mKesh ou na entrega.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {isInclucomerceDemo && (
+                  <div className="inline-flex items-center gap-1 p-1 bg-slate-200/75 dark:bg-slate-800 rounded-xl overflow-x-auto max-w-full">
+                    {(
+                      [
+                        { id: 'all', label: 'Todos', icon: StoreIcon },
+                        { id: 'auriculares', label: 'Auriculares', icon: Headphones },
+                        { id: 'smartphones', label: 'Smartphones', icon: Smartphone },
+                        { id: 'computadores', label: 'Computadores', icon: Laptop },
+                        { id: 'digitais', label: 'e-Books & Cursos', icon: BookOpen },
+                      ] as {
+                        id: 'all' | InclucomerceSubcategory;
+                        label: string;
+                        icon: React.ComponentType<{ className?: string }>;
+                      }[]
+                    ).map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setSubFilter(item.id)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                            subFilter === item.id
+                              ? 'bg-white dark:bg-slate-700 text-[#0B1F3A] dark:text-white shadow-sm'
+                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={storeSearch}
+                    onChange={(e) => setStoreSearch(e.target.value)}
+                    placeholder="Procurar nesta loja..."
+                    className="pl-9 pr-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs sm:text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {filteredProducts.length === 0 ? (
+              <div className="mt-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                Nenhum produto encontrado nesta loja com os filtros actuais.
+              </div>
+            ) : (
+              <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
+                {filteredProducts.map((p) => {
+                  const subLabel =
+                    'subcategoryLabel' in p
+                      ? (p as { subcategoryLabel?: string }).subcategoryLabel
+                      : undefined;
+                  return (
+                    <ProductCard key={p.id} product={p} categoryName={subLabel || categoryName} />
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Customer Reviews */}
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8">
+          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+            Avaliações de Clientes ({reviews.length})
+          </h2>
+
+          {(firebaseUser || isDemo) && (
+            <form
+              onSubmit={handleSubmitReview}
+              className="mt-5 pb-6 border-b border-slate-200 dark:border-slate-800 space-y-3 max-w-xl"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  Classificação:
+                </span>
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setRating(star)}
+                    className="p-1"
+                    aria-label={`${star} estrelas`}
+                  >
+                    <Star
+                      className={`w-5 h-5 ${
+                        star <= rating
+                          ? 'fill-orange-500 text-orange-500'
+                          : 'text-slate-300 dark:text-slate-600'
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={3}
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder={
+                  isDemo
+                    ? 'Experimenta escrever uma avaliação de teste para a Inclucomerce...'
+                    : 'Partilha a tua experiência com esta loja...'
+                }
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 p-3 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
+                required
+              />
+              <button
+                type="submit"
+                disabled={submittingReview}
+                className="px-5 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold disabled:opacity-50"
+              >
+                {submittingReview ? 'A publicar...' : 'Publicar Avaliação'}
+              </button>
+            </form>
+          )}
+
+          <div className="mt-6 space-y-4">
+            {reviews.length === 0 ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Ainda sem avaliações para esta loja.
+              </p>
+            ) : (
+              reviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="pb-4 border-b border-slate-100 dark:border-slate-800 last:border-0"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {rev.customerName}
+                    </p>
+                    <span className="text-xs text-slate-400 dark:text-slate-500 font-mono">
+                      {rev.createdAt ? formatDateMZ(rev.createdAt) : 'Exemplo'}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center gap-0.5">
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <Star
+                        key={s}
+                        className={`w-3.5 h-3.5 ${
+                          s <= rev.rating
+                            ? 'fill-orange-500 text-orange-500'
+                            : 'text-slate-200 dark:text-slate-700'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{rev.comment}</p>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* Portfolio Image Lightbox */}
+      {lightboxItem && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightboxItem(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-transparent dark:border-slate-800 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="relative bg-slate-950 max-h-[60vh] flex items-center justify-center overflow-hidden">
+              <img
+                src={lightboxItem.imageUrl}
+                alt={lightboxItem.title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full max-h-[60vh] object-contain"
+              />
+              <button
+                type="button"
+                onClick={() => setLightboxItem(null)}
+                aria-label="Fechar imagem"
+                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 sm:p-6 space-y-2">
+              <p className="text-xs font-semibold text-orange-600 dark:text-orange-400">
+                {getServiceProfessionName(lightboxItem.serviceCategory)}
+                {lightboxItem.location ? ` · ${lightboxItem.location}` : ''}
+              </p>
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                {lightboxItem.title}
+              </h3>
+              {lightboxItem.description && (
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {lightboxItem.description}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,1337 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  BOOTSTRAP_ADMIN_EMAIL,
+  DEFAULT_CATEGORIES,
+  DEFAULT_PLATFORM_SETTINGS,
+  type AppNotification,
+  type CartItem,
+  type DeliveryMethod,
+  type DeliveryStatus,
+  type MerchantPaymentAccount,
+  type MobileMoneyMethod,
+  type OrderPaymentMethod,
+  type OrderPaymentStatus,
+  type PlatformSettings,
+  type Product,
+  type ProductFormatType,
+  type ServicePortfolioItem,
+  type Store,
+  type StoreOfferType,
+  type StoreStatus,
+  type SubmissionReviewStatus,
+  type SubscriptionPaymentSubmission,
+  type SubscriptionPlanType,
+  type SubscriptionRecord,
+  type UserRole,
+} from '../types/megabazzar';
+import { addDaysISO, generateCode, getDaysRemaining, normalizeTransactionRef, slugifyStore } from '../utils/format';
+
+export async function writeAuditLog(params: {
+  actorRole: UserRole;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details?: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const id = `audit_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const path = `audit_logs/${id}`;
+  try {
+    await setDoc(doc(db, 'audit_logs', id), {
+      actorId: user.uid,
+      actorEmail: user.email || 'desconhecido@megabazzar.mz',
+      actorRole: params.actorRole,
+      action: params.action.slice(0, 100),
+      targetType: params.targetType.slice(0, 60),
+      targetId: params.targetId.slice(0, 128),
+      details: (params.details || '').slice(0, 800),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn('Audit log skipped:', error);
+  }
+}
+
+export async function createNotification(params: {
+  recipientId: string;
+  recipientRole: UserRole;
+  type: string;
+  title: string;
+  message: string;
+  link?: string;
+}): Promise<void> {
+  const id = `notif_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const path = `notifications/${id}`;
+  try {
+    await setDoc(doc(db, 'notifications', id), {
+      recipientId: params.recipientId.slice(0, 128),
+      recipientRole: params.recipientRole,
+      type: params.type.slice(0, 60),
+      title: params.title.slice(0, 140),
+      message: params.message.slice(0, 600),
+      link: (params.link || '').slice(0, 200),
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn('Notification error:', error);
+  }
+}
+
+export async function markNotificationRead(notificationId: string): Promise<void> {
+  const path = `notifications/${notificationId}`;
+  try {
+    await updateDoc(doc(db, 'notifications', notificationId), { read: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function getPlatformSettings(): Promise<PlatformSettings> {
+  const path = 'platform_settings/global';
+  try {
+    const snap = await getDoc(doc(db, 'platform_settings', 'global'));
+    if (snap.exists()) {
+      return { ...DEFAULT_PLATFORM_SETTINGS, ...(snap.data() as PlatformSettings) };
+    }
+    return DEFAULT_PLATFORM_SETTINGS;
+  } catch {
+    return DEFAULT_PLATFORM_SETTINGS;
+  }
+}
+
+export async function savePlatformSettings(settings: Omit<PlatformSettings, 'updatedAt'>): Promise<void> {
+  const path = 'platform_settings/global';
+  try {
+    await setDoc(doc(db, 'platform_settings', 'global'), {
+      monthlyPrice: Number(settings.monthlyPrice),
+      monthlyDurationDays: Number(settings.monthlyDurationDays),
+      quarterlyPrice: Number(settings.quarterlyPrice),
+      quarterlyDurationDays: Number(settings.quarterlyDurationDays),
+      officialContact1: settings.officialContact1.trim().slice(0, 30),
+      officialContact2: settings.officialContact2.trim().slice(0, 30),
+      currency: 'MT',
+      timezone: 'Africa/Maputo',
+      updatedAt: serverTimestamp(),
+    });
+    await writeAuditLog({
+      actorRole: 'SUPER_ADMIN',
+      action: 'UPDATE_PLATFORM_SETTINGS',
+      targetType: 'platform_settings',
+      targetId: 'global',
+      details: `Mensal: ${settings.monthlyPrice} MT (${settings.monthlyDurationDays}d) | Trimestral: ${settings.quarterlyPrice} MT (${settings.quarterlyDurationDays}d) | Contactos: ${settings.officialContact1}, ${settings.officialContact2}`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function initializePlatformDefaultsIfAdmin(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  try {
+    const settingsRef = doc(db, 'platform_settings', 'global');
+    const settingsSnap = await getDoc(settingsRef);
+    if (!settingsSnap.exists()) {
+      await setDoc(settingsRef, {
+        ...DEFAULT_PLATFORM_SETTINGS,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const catsSnap = await getDocs(collection(db, 'categories'));
+    if (catsSnap.empty) {
+      const batch = writeBatch(db);
+      for (const cat of DEFAULT_CATEGORIES) {
+        batch.set(doc(db, 'categories', cat.slug), {
+          slug: cat.slug,
+          name: cat.name,
+          description: `Produtos e lojas na categoria ${cat.name} em Moçambique.`,
+          sortOrder: cat.sortOrder,
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+
+    const providersSnap = await getDocs(collection(db, 'payment_providers'));
+    if (providersSnap.empty) {
+      const batch = writeBatch(db);
+      const providers = [
+        {
+          id: 'mpesa',
+          code: 'MPESA',
+          name: 'M-Pesa',
+          operator: 'Vodacom Moçambique',
+          mode: 'DIRECT_MANUAL_VERIFICATION',
+          supportsAutomaticMerchantSettlement: false,
+          notes:
+            'Requer contrato comercial M-Pesa OpenAPI por comerciante. Sem credenciais API activas, o cliente paga directamente ao número M-Pesa verificado da loja com confirmação manual.',
+        },
+        {
+          id: 'emola',
+          code: 'EMOLA',
+          name: 'e-Mola',
+          operator: 'Movitel Moçambique',
+          mode: 'DIRECT_MANUAL_VERIFICATION',
+          supportsAutomaticMerchantSettlement: false,
+          notes:
+            'Requer integração corporativa Movitel e-Mola. Pagamento directo para a conta e-Mola do comerciante com verificação pelo lojista.',
+        },
+        {
+          id: 'mkesh',
+          code: 'MKESH',
+          name: 'mKesh',
+          operator: 'Tmcel / Carteira Móvel',
+          mode: 'DIRECT_MANUAL_VERIFICATION',
+          supportsAutomaticMerchantSettlement: false,
+          notes:
+            'Requer contrato técnico Tmcel mKesh. Pagamento directo ao número mKesh da loja com confirmação manual.',
+        },
+      ];
+      for (const p of providers) {
+        batch.set(doc(db, 'payment_providers', p.id), {
+          code: p.code,
+          name: p.name,
+          operator: p.operator,
+          mode: p.mode,
+          supportsAutomaticMerchantSettlement: p.supportsAutomaticMerchantSettlement,
+          notes: p.notes,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    console.warn('Platform defaults initialization skipped:', error);
+  }
+}
+
+export async function registerMerchantAndStore(input: {
+  fullName: string;
+  businessName: string;
+  storeSlug?: string;
+  phone: string;
+  whatsapp: string;
+  email: string;
+  province: string;
+  city: string;
+  location: string;
+  category: string;
+  storeType?: StoreOfferType;
+  serviceCategory?: string;
+  serviceRateLabel?: string;
+  serviceExperience?: string;
+  description: string;
+  openingHours?: string;
+  pickupEnabled?: boolean;
+  localDeliveryEnabled?: boolean;
+  deliveryFee?: number;
+  deliveryAreas?: string;
+  estimatedDeliveryTime?: string;
+  planType: SubscriptionPlanType;
+}): Promise<{ storeSlug: string }> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('É necessário iniciar sessão para registar a sua loja.');
+
+  const slug = slugifyStore(input.storeSlug || input.businessName);
+  if (slug.length < 2) {
+    throw new Error('O nome ou link da loja precisa de pelo menos 2 caracteres alfanuméricos.');
+  }
+
+  const storeRef = doc(db, 'stores', slug);
+  try {
+    const existingStore = await getDoc(storeRef);
+    if (existingStore.exists()) {
+      throw new Error(`O endereço /loja/${slug} já está em uso. Escolha outro nome curto para a loja.`);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('já está em uso')) throw error;
+    handleFirestoreError(error, OperationType.GET, `stores/${slug}`);
+  }
+
+  try {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    const userRef = doc(db, 'users', user.uid);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      const currentData = userSnap.data();
+      if (currentData.role === 'CUSTOMER') {
+        batch.update(userRef, {
+          role: 'MERCHANT',
+          fullName: input.fullName.trim().slice(0, 120),
+          phone: input.phone.trim().slice(0, 30),
+          province: input.province.trim().slice(0, 80),
+          city: input.city.trim().slice(0, 80),
+          updatedAt: now,
+        });
+      }
+    } else {
+      batch.set(userRef, {
+        uid: user.uid,
+        fullName: input.fullName.trim().slice(0, 120),
+        email: (user.email || input.email).trim().slice(0, 160),
+        phone: input.phone.trim().slice(0, 30),
+        role: 'MERCHANT',
+        province: input.province.trim().slice(0, 80),
+        city: input.city.trim().slice(0, 80),
+        favoriteProductIds: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    batch.set(doc(db, 'merchant_profiles', user.uid), {
+      ownerId: user.uid,
+      fullName: input.fullName.trim().slice(0, 120),
+      businessName: input.businessName.trim().slice(0, 120),
+      phone: input.phone.trim().slice(0, 30),
+      email: (user.email || input.email).trim().slice(0, 160),
+      province: input.province.trim().slice(0, 80),
+      location: input.location.trim().slice(0, 160),
+      category: input.category.trim().slice(0, 80),
+      status: 'PENDING',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    batch.set(storeRef, {
+      ownerId: user.uid,
+      name: input.businessName.trim().slice(0, 100),
+      slug,
+      logoUrl: '',
+      bannerUrl: '',
+      description: input.description.trim().slice(0, 1000) || `Loja oficial ${input.businessName.trim()} no MEGABAZZAR.`,
+      contactPhone: input.phone.trim().slice(0, 30),
+      contactEmail: (user.email || input.email).trim().slice(0, 160),
+      whatsapp: input.whatsapp.trim().slice(0, 30),
+      province: input.province.trim().slice(0, 80),
+      city: input.city.trim().slice(0, 80),
+      location: input.location.trim().slice(0, 200),
+      category: input.category.trim().slice(0, 80),
+      storeType: input.storeType || 'PRODUCTS',
+      serviceCategory: (input.serviceCategory || '').trim().slice(0, 80),
+      serviceRateLabel: (input.serviceRateLabel || '').trim().slice(0, 100),
+      serviceExperience: (input.serviceExperience || '').trim().slice(0, 120),
+      openingHours: (input.openingHours || 'Segunda a Sábado, 08:00 – 18:00').slice(0, 200),
+      pickupEnabled: input.pickupEnabled ?? true,
+      localDeliveryEnabled: input.localDeliveryEnabled ?? true,
+      deliveryFee: Number(input.deliveryFee ?? 0),
+      deliveryAreas: (input.deliveryAreas || input.city || input.province).slice(0, 300),
+      estimatedDeliveryTime: (input.estimatedDeliveryTime || 'Mesmo dia ou 24h').slice(0, 120),
+      status: 'PENDING_APPROVAL',
+      subscriptionStatus: 'PENDING_PAYMENT',
+      subscriptionExpiresAt: '',
+      featured: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    batch.set(doc(db, 'subscriptions', slug), {
+      storeId: slug,
+      storeName: input.businessName.trim().slice(0, 100),
+      merchantId: user.uid,
+      merchantName: input.fullName.trim().slice(0, 120),
+      planType: input.planType,
+      status: 'PENDING_PAYMENT',
+      startDate: '',
+      expirationDate: '',
+      approvedBy: '',
+      approvedByEmail: '',
+      verifiedAt: '',
+      receiptNumber: '',
+      reminder7dSent: false,
+      reminder3dSent: false,
+      reminder0dSent: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await batch.commit();
+
+    await createNotification({
+      recipientId: 'SUPER_ADMIN_BROADCAST',
+      recipientRole: 'SUPER_ADMIN',
+      type: 'NEW_STORE_APPLICATION',
+      title: 'Nova candidatura de loja',
+      message: `${input.businessName} (${input.fullName}) submeteu candidatura em ${input.province}.`,
+      link: '/admin?tab=stores',
+    });
+
+    await writeAuditLog({
+      actorRole: 'MERCHANT',
+      action: 'REGISTER_STORE',
+      targetType: 'stores',
+      targetId: slug,
+      details: `Nova loja registada: ${input.businessName} (/loja/${slug})`,
+    });
+
+    return { storeSlug: slug };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `stores/${slug}`);
+  }
+}
+
+export async function submitSubscriptionPaymentProof(input: {
+  store: Store;
+  merchantName: string;
+  planType: SubscriptionPlanType;
+  settings: PlatformSettings;
+  amountPaid: number;
+  paymentMethod: MobileMoneyMethod;
+  destinationNumber: string;
+  transactionReference: string;
+  confirmationMessage: string;
+  screenshotDataUrl?: string;
+  confirmedDeclaration: boolean;
+}): Promise<{ submissionId: string; submissionCode: string }> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Inicie sessão para enviar o comprovativo.');
+  if (!input.confirmedDeclaration) {
+    throw new Error('Deve confirmar a declaração de veracidade antes de enviar.');
+  }
+  const msg = input.confirmationMessage.trim();
+  if (msg.length < 10) {
+    throw new Error('Cole a mensagem completa de confirmação recebida no seu telemóvel.');
+  }
+
+  const normalizedRef = normalizeTransactionRef(input.transactionReference);
+  if (normalizedRef) {
+    const refDoc = await getDoc(doc(db, 'used_transaction_refs', normalizedRef));
+    if (refDoc.exists()) {
+      throw new Error(
+        `A referência de transacção "${input.transactionReference.trim()}" já foi utilizada anteriormente. Não é permitido reutilizar referências de pagamento.`
+      );
+    }
+  }
+
+  const submissionId = `subpay_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const submissionCode = generateCode('PGM');
+  const durationDays =
+    input.planType === 'QUARTERLY'
+      ? input.settings.quarterlyDurationDays
+      : input.settings.monthlyDurationDays;
+
+  try {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    if (normalizedRef) {
+      batch.set(doc(db, 'used_transaction_refs', normalizedRef), {
+        refKey: normalizedRef,
+        submissionId,
+        merchantId: user.uid,
+        createdAt: now,
+      });
+    }
+
+    batch.set(doc(db, 'subscription_payment_submissions', submissionId), {
+      submissionCode,
+      storeId: input.store.slug,
+      storeName: input.store.name.slice(0, 100),
+      merchantId: user.uid,
+      merchantName: input.merchantName.trim().slice(0, 120),
+      planType: input.planType,
+      durationDays,
+      amountPaid: Number(input.amountPaid),
+      paymentMethod: input.paymentMethod,
+      destinationNumber: input.destinationNumber.trim().slice(0, 30),
+      transactionReference: input.transactionReference.trim().slice(0, 120),
+      normalizedRefKey: normalizedRef,
+      confirmationMessage: msg.slice(0, 2000),
+      screenshotDataUrl: (input.screenshotDataUrl || '').slice(0, 450000),
+      confirmedDeclaration: true,
+      status: 'UNDER_REVIEW',
+      adminNotes: '',
+      reviewedBy: '',
+      reviewedByEmail: '',
+      reviewedAt: '',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // CRITICAL BUSINESS RULE: Never reset an existing ACTIVE subscription when an unverified payment is submitted!
+    if (input.store.subscriptionStatus !== 'ACTIVE') {
+      batch.update(doc(db, 'stores', input.store.slug), {
+        subscriptionStatus: 'UNDER_REVIEW',
+        updatedAt: now,
+      });
+      batch.update(doc(db, 'subscriptions', input.store.slug), {
+        status: 'UNDER_REVIEW',
+        planType: input.planType,
+        updatedAt: now,
+      });
+    }
+
+    await batch.commit();
+
+    await createNotification({
+      recipientId: 'SUPER_ADMIN_BROADCAST',
+      recipientRole: 'SUPER_ADMIN',
+      type: 'SUBSCRIPTION_PROOF_SUBMITTED',
+      title: `Novo comprovativo de pagamento (${submissionCode})`,
+      message: `${input.store.name} enviou comprovativo de ${input.amountPaid} MT via ${input.paymentMethod} para ${input.destinationNumber}.`,
+      link: '/admin?tab=verificacao',
+    });
+
+    await writeAuditLog({
+      actorRole: 'MERCHANT',
+      action: 'SUBMIT_SUBSCRIPTION_PAYMENT_PROOF',
+      targetType: 'subscription_payment_submissions',
+      targetId: submissionId,
+      details: `Código ${submissionCode} | Loja ${input.store.name} | ${input.planType} (${input.amountPaid} MT via ${input.paymentMethod})`,
+    });
+
+    return { submissionId, submissionCode };
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('referência')) throw error;
+    handleFirestoreError(error, OperationType.CREATE, `subscription_payment_submissions/${submissionId}`);
+  }
+}
+
+export async function adminApproveSubscriptionSubmission(params: {
+  submission: SubscriptionPaymentSubmission;
+  adminNotes?: string;
+  customDays?: number;
+}): Promise<{ receiptNumber: string; expirationDate: string }> {
+  const admin = auth.currentUser;
+  if (!admin) throw new Error('Sessão de administrador necessária.');
+
+  const storeRef = doc(db, 'stores', params.submission.storeId);
+  const subRef = doc(db, 'subscriptions', params.submission.storeId);
+  const submissionRef = doc(db, 'subscription_payment_submissions', params.submission.id);
+
+  const [storeSnap, subSnap] = await Promise.all([getDoc(storeRef), getDoc(subRef)]);
+  if (!storeSnap.exists()) throw new Error('Loja não encontrada.');
+
+  const existingSub = subSnap.exists() ? (subSnap.data() as SubscriptionRecord) : null;
+  const nowDate = new Date();
+  const daysToAdd = params.customDays ?? params.submission.durationDays;
+
+  // If store already has a future expiration date and is ACTIVE, extend from that date without losing paid days
+  let baseStart = nowDate;
+  if (
+    existingSub?.status === 'ACTIVE' &&
+    existingSub.expirationDate &&
+    new Date(existingSub.expirationDate).getTime() > nowDate.getTime()
+  ) {
+    baseStart = new Date(existingSub.expirationDate);
+  }
+
+  const startDateIso = nowDate.toISOString();
+  const expirationDateIso = addDaysISO(baseStart, daysToAdd);
+  const receiptNumber = generateCode('REC-SUB');
+  const paymentId = `subrec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  try {
+    const batch = writeBatch(db);
+    const nowTs = serverTimestamp();
+
+    batch.update(submissionRef, {
+      status: 'APPROVED' as SubmissionReviewStatus,
+      adminNotes: (params.adminNotes || 'Pagamento verificado na carteira oficial MEGABAZZAR.').slice(0, 1000),
+      reviewedBy: admin.uid,
+      reviewedByEmail: (admin.email || BOOTSTRAP_ADMIN_EMAIL).slice(0, 160),
+      reviewedAt: startDateIso,
+      updatedAt: nowTs,
+    });
+
+    batch.set(
+      subRef,
+      {
+        storeId: params.submission.storeId,
+        storeName: params.submission.storeName,
+        merchantId: params.submission.merchantId,
+        merchantName: params.submission.merchantName,
+        planType: params.submission.planType,
+        status: 'ACTIVE',
+        startDate: existingSub?.status === 'ACTIVE' && existingSub.startDate ? existingSub.startDate : startDateIso,
+        expirationDate: expirationDateIso,
+        approvedBy: admin.uid,
+        approvedByEmail: (admin.email || BOOTSTRAP_ADMIN_EMAIL).slice(0, 160),
+        verifiedAt: startDateIso,
+        receiptNumber,
+        reminder7dSent: false,
+        reminder3dSent: false,
+        reminder0dSent: false,
+        createdAt: existingSub?.createdAt || nowTs,
+        updatedAt: nowTs,
+      },
+      { merge: true }
+    );
+
+    // Also approve store if it was awaiting initial activation or keep approved
+    const currentStore = storeSnap.data() as Store;
+    const nextStoreStatus: StoreStatus =
+      currentStore.status === 'SUSPENDED' ? 'SUSPENDED' : 'APPROVED';
+
+    batch.update(storeRef, {
+      status: nextStoreStatus,
+      subscriptionStatus: 'ACTIVE',
+      subscriptionExpiresAt: expirationDateIso,
+      updatedAt: nowTs,
+    });
+
+    batch.set(doc(db, 'subscription_payments', paymentId), {
+      receiptNumber,
+      submissionId: params.submission.id,
+      storeId: params.submission.storeId,
+      storeName: params.submission.storeName,
+      merchantId: params.submission.merchantId,
+      merchantName: params.submission.merchantName,
+      planType: params.submission.planType,
+      durationDays: daysToAdd,
+      amount: params.submission.amountPaid,
+      paymentMethod: params.submission.paymentMethod,
+      destinationNumber: params.submission.destinationNumber,
+      transactionReference: params.submission.transactionReference || '',
+      startDate: startDateIso,
+      expirationDate: expirationDateIso,
+      approvedBy: admin.uid,
+      approvedByEmail: (admin.email || BOOTSTRAP_ADMIN_EMAIL).slice(0, 160),
+      createdAt: nowTs,
+    });
+
+    await batch.commit();
+
+    await createNotification({
+      recipientId: params.submission.merchantId,
+      recipientRole: 'MERCHANT',
+      type: 'SUBSCRIPTION_APPROVED',
+      title: 'Assinatura activada com sucesso!',
+      message: `O pagamento (${params.submission.submissionCode}) da loja ${params.submission.storeName} foi confirmado. Recibo: ${receiptNumber}. Activa por ${daysToAdd} dias.`,
+      link: '/comerciante?tab=assinatura',
+    });
+
+    await writeAuditLog({
+      actorRole: 'SUPER_ADMIN',
+      action: 'APPROVE_SUBSCRIPTION_PAYMENT',
+      targetType: 'subscription_payment_submissions',
+      targetId: params.submission.id,
+      details: `Aprovado ${params.submission.submissionCode} (${params.submission.amountPaid} MT, +${daysToAdd} dias). Recibo ${receiptNumber}.`,
+    });
+
+    return { receiptNumber, expirationDate: expirationDateIso };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `subscription_payment_submissions/${params.submission.id}`);
+  }
+}
+
+export async function adminUpdateSubmissionStatus(params: {
+  submission: SubscriptionPaymentSubmission;
+  status: 'REJECTED' | 'INFO_REQUESTED';
+  adminNotes: string;
+}): Promise<void> {
+  const admin = auth.currentUser;
+  if (!admin) throw new Error('Sessão de administrador necessária.');
+
+  const nowIso = new Date().toISOString();
+  try {
+    const batch = writeBatch(db);
+    const nowTs = serverTimestamp();
+
+    batch.update(doc(db, 'subscription_payment_submissions', params.submission.id), {
+      status: params.status,
+      adminNotes: params.adminNotes.trim().slice(0, 1000),
+      reviewedBy: admin.uid,
+      reviewedByEmail: (admin.email || BOOTSTRAP_ADMIN_EMAIL).slice(0, 160),
+      reviewedAt: nowIso,
+      updatedAt: nowTs,
+    });
+
+    if (params.status === 'REJECTED') {
+      const storeSnap = await getDoc(doc(db, 'stores', params.submission.storeId));
+      // Only mark store/subscription REJECTED if it isn't currently ACTIVE
+      if (storeSnap.exists() && storeSnap.data().subscriptionStatus !== 'ACTIVE') {
+        batch.update(doc(db, 'stores', params.submission.storeId), {
+          subscriptionStatus: 'REJECTED',
+          updatedAt: nowTs,
+        });
+        batch.update(doc(db, 'subscriptions', params.submission.storeId), {
+          status: 'REJECTED',
+          updatedAt: nowTs,
+        });
+      }
+    }
+
+    await batch.commit();
+
+    await createNotification({
+      recipientId: params.submission.merchantId,
+      recipientRole: 'MERCHANT',
+      type: params.status === 'REJECTED' ? 'SUBSCRIPTION_REJECTED' : 'SUBSCRIPTION_INFO_REQUESTED',
+      title:
+        params.status === 'REJECTED'
+          ? 'Comprovativo de pagamento rejeitado'
+          : 'Informação adicional solicitada',
+      message:
+        params.adminNotes.trim() ||
+        (params.status === 'REJECTED'
+          ? 'Não foi possível confirmar o pagamento submetido. Verifique os dados e envie novamente.'
+          : 'A equipa MEGABAZZAR precisa de mais detalhes sobre o seu comprovativo.'),
+      link: '/comerciante?tab=assinatura',
+    });
+
+    await writeAuditLog({
+      actorRole: 'SUPER_ADMIN',
+      action: params.status === 'REJECTED' ? 'REJECT_SUBSCRIPTION_PAYMENT' : 'REQUEST_SUBSCRIPTION_INFO',
+      targetType: 'subscription_payment_submissions',
+      targetId: params.submission.id,
+      details: `${params.submission.submissionCode}: ${params.adminNotes}`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `subscription_payment_submissions/${params.submission.id}`);
+  }
+}
+
+export async function adminExtendSubscriptionManually(params: {
+  store: Store;
+  extraDays: number;
+  planType: SubscriptionPlanType;
+  reason: string;
+}): Promise<string> {
+  const admin = auth.currentUser;
+  if (!admin) throw new Error('Sessão de administrador necessária.');
+
+  const now = new Date();
+  const base =
+    params.store.subscriptionExpiresAt &&
+    new Date(params.store.subscriptionExpiresAt).getTime() > now.getTime()
+      ? new Date(params.store.subscriptionExpiresAt)
+      : now;
+  const newExpiry = addDaysISO(base, params.extraDays);
+  const receiptNumber = generateCode('EXT-ADM');
+
+  try {
+    const batch = writeBatch(db);
+    const nowTs = serverTimestamp();
+
+    batch.update(doc(db, 'stores', params.store.slug), {
+      subscriptionStatus: 'ACTIVE',
+      subscriptionExpiresAt: newExpiry,
+      status: params.store.status === 'PENDING_APPROVAL' ? 'APPROVED' : params.store.status,
+      updatedAt: nowTs,
+    });
+
+    batch.set(
+      doc(db, 'subscriptions', params.store.slug),
+      {
+        storeId: params.store.slug,
+        storeName: params.store.name,
+        merchantId: params.store.ownerId,
+        planType: params.planType,
+        status: 'ACTIVE',
+        startDate: now.toISOString(),
+        expirationDate: newExpiry,
+        approvedBy: admin.uid,
+        approvedByEmail: (admin.email || BOOTSTRAP_ADMIN_EMAIL).slice(0, 160),
+        verifiedAt: now.toISOString(),
+        receiptNumber,
+        reminder7dSent: false,
+        reminder3dSent: false,
+        reminder0dSent: false,
+        createdAt: nowTs,
+        updatedAt: nowTs,
+      },
+      { merge: true }
+    );
+
+    await batch.commit();
+
+    await createNotification({
+      recipientId: params.store.ownerId,
+      recipientRole: 'MERCHANT',
+      type: 'SUBSCRIPTION_EXTENDED',
+      title: 'Assinatura estendida pelo administrador',
+      message: `A assinatura da loja ${params.store.name} foi estendida por +${params.extraDays} dias. Motivo: ${params.reason || 'Ajuste administrativo'}.`,
+      link: '/comerciante?tab=assinatura',
+    });
+
+    await writeAuditLog({
+      actorRole: 'SUPER_ADMIN',
+      action: 'EXTEND_SUBSCRIPTION_MANUAL',
+      targetType: 'subscriptions',
+      targetId: params.store.slug,
+      details: `+${params.extraDays} dias até ${newExpiry}. Motivo: ${params.reason}`,
+    });
+
+    return newExpiry;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `subscriptions/${params.store.slug}`);
+  }
+}
+
+export async function checkAndSyncSubscriptionLifecycle(store: Store, sub: SubscriptionRecord | null): Promise<void> {
+  if (!sub || sub.status !== 'ACTIVE' || !sub.expirationDate) return;
+  const daysLeft = getDaysRemaining(sub.expirationDate);
+  if (daysLeft === null) return;
+
+  try {
+    const nowTs = serverTimestamp();
+    if (daysLeft <= 0) {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'stores', store.slug), {
+        subscriptionStatus: 'EXPIRED',
+        updatedAt: nowTs,
+      });
+      batch.update(doc(db, 'subscriptions', store.slug), {
+        status: 'EXPIRED',
+        reminder0dSent: true,
+        updatedAt: nowTs,
+      });
+      await batch.commit();
+
+      if (!sub.reminder0dSent) {
+        await createNotification({
+          recipientId: store.ownerId,
+          recipientRole: 'MERCHANT',
+          type: 'SUBSCRIPTION_EXPIRED',
+          title: 'Assinatura expirada — Loja desactivada temporariamente',
+          message: `A assinatura da loja ${store.name} expirou hoje. Os seus produtos e pedidos estão preservados. Renove no painel para reactivar a vitrine pública.`,
+          link: '/comerciante?tab=assinatura',
+        });
+      }
+      return;
+    }
+
+    if (daysLeft <= 3 && !sub.reminder3dSent) {
+      await updateDoc(doc(db, 'subscriptions', store.slug), {
+        reminder3dSent: true,
+        updatedAt: nowTs,
+      });
+      await createNotification({
+        recipientId: store.ownerId,
+        recipientRole: 'MERCHANT',
+        type: 'SUBSCRIPTION_REMINDER_3D',
+        title: `Atenção: faltam ${daysLeft} dia(s) para expirar a assinatura`,
+        message: `Renove já a assinatura da loja ${store.name} (175 MT mensal ou 300 MT trimestral) para evitar interrupção das suas vendas.`,
+        link: '/comerciante?tab=assinatura',
+      });
+    } else if (daysLeft <= 7 && !sub.reminder7dSent) {
+      await updateDoc(doc(db, 'subscriptions', store.slug), {
+        reminder7dSent: true,
+        updatedAt: nowTs,
+      });
+      await createNotification({
+        recipientId: store.ownerId,
+        recipientRole: 'MERCHANT',
+        type: 'SUBSCRIPTION_REMINDER_7D',
+        title: `Lembrete: faltam ${daysLeft} dias para a renovação`,
+        message: `A assinatura da loja ${store.name} expira em breve. Envie o comprovativo antecipadamente — os dias actuais não serão perdidos.`,
+        link: '/comerciante?tab=assinatura',
+      });
+    }
+  } catch (error) {
+    console.warn('Lifecycle sync skipped:', error);
+  }
+}
+
+export async function saveProduct(
+  store: Store,
+  productInput: {
+    id?: string;
+    name: string;
+    description: string;
+    categoryId: string;
+    productType?: ProductFormatType;
+    digitalFormat?: string;
+    digitalAccessInfo?: string;
+    price: number;
+    discountPrice?: number | null;
+    stock: number;
+    variations: string[];
+    imageUrls: string[];
+    isActive: boolean;
+  }
+): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sessão necessária.');
+
+  const productId = productInput.id || `prod_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const path = `products/${productId}`;
+
+  try {
+    const now = serverTimestamp();
+    const cleanedDiscount =
+      productInput.discountPrice && productInput.discountPrice > 0 && productInput.discountPrice < productInput.price
+        ? Number(productInput.discountPrice)
+        : null;
+    const productType: ProductFormatType = productInput.productType || 'PHYSICAL';
+    const digitalFormat = productType === 'DIGITAL' ? (productInput.digitalFormat || '').trim().slice(0, 80) : '';
+    const digitalAccessInfo =
+      productType === 'DIGITAL' ? (productInput.digitalAccessInfo || '').trim().slice(0, 600) : '';
+
+    if (productInput.id) {
+      await updateDoc(doc(db, 'products', productId), {
+        name: productInput.name.trim().slice(0, 160),
+        description: productInput.description.trim().slice(0, 2000),
+        categoryId: productInput.categoryId.slice(0, 80),
+        productType,
+        digitalFormat,
+        digitalAccessInfo,
+        price: Number(productInput.price),
+        discountPrice: cleanedDiscount,
+        stock: Number(productInput.stock),
+        variations: productInput.variations.slice(0, 20),
+        imageUrls: productInput.imageUrls.slice(0, 5),
+        province: store.province,
+        location: store.location,
+        isActive: productInput.isActive,
+        updatedAt: now,
+      });
+    } else {
+      await setDoc(doc(db, 'products', productId), {
+        storeId: store.slug,
+        storeSlug: store.slug,
+        storeName: store.name.slice(0, 100),
+        ownerId: user.uid,
+        name: productInput.name.trim().slice(0, 160),
+        description: productInput.description.trim().slice(0, 2000),
+        categoryId: productInput.categoryId.slice(0, 80),
+        productType,
+        digitalFormat,
+        digitalAccessInfo,
+        price: Number(productInput.price),
+        discountPrice: cleanedDiscount,
+        stock: Number(productInput.stock),
+        variations: productInput.variations.slice(0, 20),
+        imageUrls: productInput.imageUrls.slice(0, 5),
+        province: store.province,
+        location: store.location,
+        isActive: productInput.isActive,
+        isFeatured: false,
+        salesCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    return productId;
+  } catch (error) {
+    handleFirestoreError(error, productInput.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function savePortfolioItem(
+  store: Store,
+  input: {
+    title: string;
+    description?: string;
+    serviceCategory: string;
+    imageUrl: string;
+    location?: string;
+  }
+): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sessão necessária.');
+  if (!input.imageUrl.trim()) {
+    throw new Error('Carregue uma foto do trabalho realizado.');
+  }
+
+  const itemId = `port_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const path = `service_portfolio/${itemId}`;
+  try {
+    await setDoc(doc(db, 'service_portfolio', itemId), {
+      storeId: store.slug,
+      storeSlug: store.slug,
+      storeName: store.name.slice(0, 100),
+      ownerId: user.uid,
+      serviceCategory: (input.serviceCategory || store.serviceCategory || 'outros-servicos').slice(0, 80),
+      title: input.title.trim().slice(0, 140),
+      description: (input.description || '').trim().slice(0, 600),
+      imageUrl: input.imageUrl.slice(0, 300000),
+      location: (input.location || `${store.province} · ${store.city || store.location}`).trim().slice(0, 120),
+      isActive: true,
+      createdAt: serverTimestamp(),
+    });
+    return itemId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deletePortfolioItem(itemId: string): Promise<void> {
+  const path = `service_portfolio/${itemId}`;
+  try {
+    await deleteDoc(doc(db, 'service_portfolio', itemId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchStorePortfolio(storeId: string): Promise<ServicePortfolioItem[]> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'service_portfolio'),
+        where('storeId', '==', storeId),
+        where('isActive', '==', true)
+      )
+    );
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<ServicePortfolioItem, 'id'>) }))
+      .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteProduct(productId: string): Promise<void> {
+  const path = `products/${productId}`;
+  try {
+    await deleteDoc(doc(db, 'products', productId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveMerchantPaymentAccount(
+  storeId: string,
+  data: Omit<MerchantPaymentAccount, 'storeId' | 'ownerId' | 'updatedAt'>
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sessão necessária.');
+  const path = `merchant_payment_accounts/${storeId}`;
+  try {
+    await setDoc(doc(db, 'merchant_payment_accounts', storeId), {
+      storeId,
+      ownerId: user.uid,
+      mpesaNumber: (data.mpesaNumber || '').trim().slice(0, 30),
+      mpesaAccountName: (data.mpesaAccountName || '').trim().slice(0, 120),
+      emolaNumber: (data.emolaNumber || '').trim().slice(0, 30),
+      emolaAccountName: (data.emolaAccountName || '').trim().slice(0, 120),
+      mkeshNumber: (data.mkeshNumber || '').trim().slice(0, 30),
+      mkeshAccountName: (data.mkeshAccountName || '').trim().slice(0, 120),
+      acceptsCashOnDelivery: Boolean(data.acceptsCashOnDelivery),
+      instructions: (data.instructions || '').trim().slice(0, 500),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function checkoutMultiStoreOrders(params: {
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  deliveryProvince: string;
+  deliveryCity: string;
+  deliveryNeighborhood: string;
+  deliveryReference: string;
+  deliveryInstructions: string;
+  storeOrders: {
+    store: Store;
+    items: CartItem[];
+    deliveryMethod: DeliveryMethod;
+    paymentMethod: OrderPaymentMethod;
+    merchantPaymentNumber: string;
+    paymentReference: string;
+    paymentConfirmationMessage: string;
+  }[];
+}): Promise<{ createdOrderIds: string[]; orderNumbers: string[] }> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Inicie sessão para concluir a encomenda.');
+
+  const createdOrderIds: string[] = [];
+  const orderNumbers: string[] = [];
+
+  try {
+    const batch = writeBatch(db);
+    const nowTs = serverTimestamp();
+
+    for (const group of params.storeOrders) {
+      const orderId = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const orderNumber = generateCode('MBZ');
+      const subtotal = group.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+      const deliveryFee =
+        group.deliveryMethod === 'LOCAL_DELIVERY' ? Number(group.store.deliveryFee || 0) : 0;
+      const total = subtotal + deliveryFee;
+      const itemsCount = group.items.reduce((sum, item) => sum + item.quantity, 0);
+      const hasProof =
+        group.paymentReference.trim().length > 0 ||
+        group.paymentConfirmationMessage.trim().length > 0;
+      const paymentStatus: OrderPaymentStatus = hasProof ? 'PROOF_SUBMITTED' : 'PENDING';
+
+      batch.set(doc(db, 'orders', orderId), {
+        orderNumber,
+        customerId: user.uid,
+        customerName: params.customerName.trim().slice(0, 120),
+        customerEmail: params.customerEmail.trim().slice(0, 160),
+        customerPhone: params.customerPhone.trim().slice(0, 30),
+        storeId: group.store.slug,
+        storeName: group.store.name.slice(0, 100),
+        storeWhatsapp: (group.store.whatsapp || '').slice(0, 30),
+        merchantOwnerId: group.store.ownerId,
+        itemsCount,
+        subtotal,
+        deliveryFee,
+        total,
+        deliveryMethod: group.deliveryMethod,
+        deliveryProvince: params.deliveryProvince.trim().slice(0, 80),
+        deliveryCity: params.deliveryCity.trim().slice(0, 80),
+        deliveryNeighborhood: params.deliveryNeighborhood.trim().slice(0, 120),
+        deliveryReference: params.deliveryReference.trim().slice(0, 240),
+        deliveryInstructions: params.deliveryInstructions.trim().slice(0, 300),
+        paymentMethod: group.paymentMethod,
+        merchantPaymentNumber: group.merchantPaymentNumber.trim().slice(0, 40),
+        paymentReference: group.paymentReference.trim().slice(0, 120),
+        paymentConfirmationMessage: group.paymentConfirmationMessage.trim().slice(0, 1500),
+        paymentStatus,
+        deliveryStatus: 'AWAITING_CONFIRMATION',
+        createdAt: nowTs,
+        updatedAt: nowTs,
+      });
+
+      for (const item of group.items) {
+        const orderItemId = `oitem_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        batch.set(doc(db, 'order_items', orderItemId), {
+          orderId,
+          customerId: user.uid,
+          merchantOwnerId: group.store.ownerId,
+          storeId: group.store.slug,
+          productId: item.productId,
+          productName: item.productName.slice(0, 160),
+          variation: (item.variation || '').slice(0, 80),
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          totalPrice: item.unitPrice * item.quantity,
+          imageUrl: (item.imageUrl || '').slice(0, 300000),
+          createdAt: nowTs,
+        });
+      }
+
+      const paymentId = `pay_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      batch.set(doc(db, 'payments', paymentId), {
+        orderId,
+        orderNumber,
+        customerId: user.uid,
+        storeId: group.store.slug,
+        storeName: group.store.name.slice(0, 100),
+        merchantOwnerId: group.store.ownerId,
+        provider: group.paymentMethod,
+        merchantDestinationNumber: group.merchantPaymentNumber.trim().slice(0, 40),
+        amount: total,
+        transactionReference: group.paymentReference.trim().slice(0, 120),
+        confirmationMessage: group.paymentConfirmationMessage.trim().slice(0, 1500),
+        status: paymentStatus,
+        createdAt: nowTs,
+        updatedAt: nowTs,
+      });
+
+      createdOrderIds.push(orderId);
+      orderNumbers.push(orderNumber);
+    }
+
+    await batch.commit();
+
+    // Notify each merchant independently
+    for (let i = 0; i < params.storeOrders.length; i++) {
+      const group = params.storeOrders[i];
+      await createNotification({
+        recipientId: group.store.ownerId,
+        recipientRole: 'MERCHANT',
+        type: 'NEW_ORDER',
+        title: `Novo pedido ${orderNumbers[i]} recebido`,
+        message: `${params.customerName} encomendou ${group.items.length} artigo(s) na loja ${group.store.name} (${group.paymentMethod}).`,
+        link: '/comerciante?tab=pedidos',
+      });
+    }
+
+    await createNotification({
+      recipientId: user.uid,
+      recipientRole: 'CUSTOMER',
+      type: 'ORDER_CREATED',
+      title: `Pedido(s) registado(s): ${orderNumbers.join(', ')}`,
+      message: 'Os seus pedidos foram enviados directamente aos respectivos comerciantes. Acompanhe o estado na sua conta.',
+      link: '/conta?tab=pedidos',
+    });
+
+    return { createdOrderIds, orderNumbers };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'orders');
+  }
+}
+
+export async function merchantUpdateOrderStatus(params: {
+  orderId: string;
+  customerId: string;
+  orderNumber: string;
+  deliveryStatus: DeliveryStatus;
+  paymentStatus: OrderPaymentStatus;
+}): Promise<void> {
+  const path = `orders/${params.orderId}`;
+  try {
+    await updateDoc(doc(db, 'orders', params.orderId), {
+      deliveryStatus: params.deliveryStatus,
+      paymentStatus: params.paymentStatus,
+      updatedAt: serverTimestamp(),
+    });
+
+    // Also sync matching direct payment record if any
+    const paySnap = await getDocs(
+      query(collection(db, 'payments'), where('orderId', '==', params.orderId))
+    );
+    for (const p of paySnap.docs) {
+      if (params.paymentStatus === 'CONFIRMED' || params.paymentStatus === 'FAILED') {
+        await updateDoc(p.ref, {
+          status: params.paymentStatus,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    await createNotification({
+      recipientId: params.customerId,
+      recipientRole: 'CUSTOMER',
+      type: 'ORDER_STATUS_UPDATED',
+      title: `Actualização do pedido ${params.orderNumber}`,
+      message: `O comerciante actualizou o seu pedido. Estado da entrega: ${params.deliveryStatus} · Pagamento: ${params.paymentStatus}.`,
+      link: '/conta?tab=pedidos',
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminUpdateStoreStatus(params: {
+  store: Store;
+  status: StoreStatus;
+  featured?: boolean;
+}): Promise<void> {
+  const path = `stores/${params.store.slug}`;
+  try {
+    const payload: Record<string, unknown> = {
+      status: params.status,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof params.featured === 'boolean') {
+      payload.featured = params.featured;
+    }
+    await updateDoc(doc(db, 'stores', params.store.slug), payload);
+
+    await createNotification({
+      recipientId: params.store.ownerId,
+      recipientRole: 'MERCHANT',
+      type: 'STORE_STATUS_UPDATED',
+      title: `Estado da loja ${params.store.name} actualizado`,
+      message: `A sua loja encontra-se agora com estado: ${params.status}.`,
+      link: '/comerciante',
+    });
+
+    await writeAuditLog({
+      actorRole: 'SUPER_ADMIN',
+      action: 'UPDATE_STORE_STATUS',
+      targetType: 'stores',
+      targetId: params.store.slug,
+      details: `Estado alterado para ${params.status}${typeof params.featured === 'boolean' ? ` | Destaque: ${params.featured}` : ''}`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function fetchPublicActiveStoresAndProducts(): Promise<{
+  stores: Store[];
+  products: Product[];
+}> {
+  try {
+    const storesQuery = query(
+      collection(db, 'stores'),
+      where('status', '==', 'APPROVED'),
+      where('subscriptionStatus', '==', 'ACTIVE')
+    );
+    const productsQuery = query(collection(db, 'products'), where('isActive', '==', true));
+
+    const [storesSnap, productsSnap] = await Promise.all([
+      getDocs(storesQuery),
+      getDocs(productsQuery),
+    ]);
+
+    const nowMs = Date.now();
+    const stores: Store[] = storesSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))
+      .filter((s) => {
+        if (!s.subscriptionExpiresAt) return true;
+        const expMs = new Date(s.subscriptionExpiresAt).getTime();
+        return Number.isNaN(expMs) || expMs > nowMs;
+      });
+
+    const activeStoreSlugs = new Set(stores.map((s) => s.slug));
+    const products: Product[] = productsSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
+      .filter((p) => activeStoreSlugs.has(p.storeId));
+
+    return { stores, products };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'stores/products');
+  }
+}
+
+export async function fetchPublicActiveServicesAndPortfolio(): Promise<{
+  serviceProviders: Store[];
+  portfolioItems: ServicePortfolioItem[];
+}> {
+  try {
+    const storesQuery = query(
+      collection(db, 'stores'),
+      where('status', '==', 'APPROVED'),
+      where('subscriptionStatus', '==', 'ACTIVE')
+    );
+    const portfolioQuery = query(
+      collection(db, 'service_portfolio'),
+      where('isActive', '==', true)
+    );
+
+    const [storesSnap, portfolioSnap] = await Promise.all([
+      getDocs(storesQuery),
+      getDocs(portfolioQuery),
+    ]);
+
+    const nowMs = Date.now();
+    const activeStores: Store[] = storesSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))
+      .filter((s) => {
+        if (!s.subscriptionExpiresAt) return true;
+        const expMs = new Date(s.subscriptionExpiresAt).getTime();
+        return Number.isNaN(expMs) || expMs > nowMs;
+      });
+
+    const serviceProviders = activeStores.filter(
+      (s) =>
+        s.storeType === 'SERVICES' ||
+        s.storeType === 'HYBRID' ||
+        s.category === 'servicos' ||
+        Boolean(s.serviceCategory)
+    );
+
+    const activeStoreSlugs = new Set(activeStores.map((s) => s.slug));
+    const portfolioItems: ServicePortfolioItem[] = portfolioSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<ServicePortfolioItem, 'id'>) }))
+      .filter((item) => activeStoreSlugs.has(item.storeId))
+      .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+
+    return { serviceProviders, portfolioItems };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'stores/service_portfolio');
+  }
+}
+
+export type { AppNotification };

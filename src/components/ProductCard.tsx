@@ -1,0 +1,177 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { BookOpen, Check, Heart, Package, ShoppingCart } from 'lucide-react';
+import type { Product } from '../types/megabazzar';
+import { formatMZN, isSafeImageUrl } from '../utils/format';
+import { useCart } from '../context/CartContext';
+import { useAuth } from '../context/AuthContext';
+import { isDemoProductId } from '../data/inclucomerceDemo';
+
+interface ProductCardProps {
+  product: Product;
+  categoryName?: string;
+}
+
+export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName }) => {
+  const { addToCart } = useCart();
+  const { firebaseUser, profile, toggleFavoriteProduct } = useAuth();
+  const [justAdded, setJustAdded] = useState(false);
+
+  const hasDiscount =
+    typeof product.discountPrice === 'number' &&
+    product.discountPrice > 0 &&
+    product.discountPrice < product.price;
+  const activePrice = hasDiscount ? product.discountPrice! : product.price;
+  const discountPct = hasDiscount
+    ? Math.round(((product.price - product.discountPrice!) / product.price) * 100)
+    : 0;
+  const primaryImage = product.imageUrls?.[0];
+  const isFav = Boolean(profile?.favoriteProductIds?.includes(product.id));
+  const isDemo = isDemoProductId(product.id);
+  const isDigital =
+    product.productType === 'DIGITAL' || product.categoryId === 'ebooks-cursos';
+
+  const handleQuickAdd = async () => {
+    await addToCart(product, 1, product.variations?.[0] || '');
+    setJustAdded(true);
+    setTimeout(() => setJustAdded(false), 1400);
+  };
+
+  return (
+    <article className="group bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl sm:rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:border-slate-300 dark:hover:border-slate-700">
+      <div className="relative aspect-[4/3] bg-slate-100 dark:bg-slate-800 overflow-hidden">
+        <Link to={`/produto/${product.id}`} className="block w-full h-full">
+          {isSafeImageUrl(primaryImage) ? (
+            <img
+              src={primaryImage}
+              alt={product.name}
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-900 flex flex-col items-center justify-center p-3 text-center">
+              {isDigital ? (
+                <BookOpen className="w-7 h-7 text-[#0B1F3A]/50 dark:text-slate-300/60 mb-1.5" />
+              ) : (
+                <Package className="w-7 h-7 text-slate-400 dark:text-slate-500 mb-1.5" />
+              )}
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 line-clamp-2">
+                {product.name}
+              </span>
+            </div>
+          )}
+        </Link>
+
+        {firebaseUser && !isDemo && (
+          <button
+            type="button"
+            onClick={() => void toggleFavoriteProduct(product.id)}
+            aria-label={isFav ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
+            className="absolute top-2 right-2 sm:top-3 sm:right-3 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/90 dark:bg-slate-900/90 hover:bg-white dark:hover:bg-slate-800 flex items-center justify-center shadow-sm transition-colors"
+          >
+            <Heart
+              className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
+                isFav ? 'fill-orange-500 text-orange-500' : 'text-slate-600 dark:text-slate-300'
+              }`}
+            />
+          </button>
+        )}
+      </div>
+
+      <div className="p-2.5 sm:p-4 flex-1 flex flex-col">
+        <div className="flex items-center gap-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+          <Link
+            to={`/loja/${product.storeSlug}`}
+            className="font-semibold text-[#0B1F3A] dark:text-slate-200 hover:text-orange-600 dark:hover:text-orange-400 truncate"
+          >
+            {product.storeName}
+          </Link>
+          {isDigital ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                Digital
+              </span>
+            </>
+          ) : (
+            categoryName && (
+              <>
+                <span aria-hidden="true" className="hidden sm:inline">
+                  ·
+                </span>
+                <span className="truncate hidden sm:inline">{categoryName}</span>
+              </>
+            )
+          )}
+          {isDemo && (
+            <>
+              <span aria-hidden="true" className="hidden sm:inline">
+                ·
+              </span>
+              <span className="text-orange-600 dark:text-orange-400 font-medium shrink-0 hidden sm:inline">
+                Exemplo
+              </span>
+            </>
+          )}
+        </div>
+
+        <Link
+          to={`/produto/${product.id}`}
+          className="mt-1 text-xs sm:text-sm md:text-base font-semibold text-slate-900 dark:text-slate-100 hover:text-orange-600 dark:hover:text-orange-400 line-clamp-2 leading-snug"
+        >
+          {product.name}
+        </Link>
+
+        <p className="mt-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+          {isDigital
+            ? product.digitalFormat || 'Entrega Digital'
+            : `${product.province || 'Moçambique'}${product.stock > 0 ? ` · ${product.stock} un.` : ' · Esgotado'}`}
+        </p>
+
+        <div className="mt-auto pt-2.5 sm:pt-3.5 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <p className="text-sm sm:text-base md:text-lg font-display font-bold text-[#0B1F3A] dark:text-white tabular-nums leading-none">
+                {formatMZN(activePrice)}
+              </p>
+              {hasDiscount && (
+                <span className="text-[10px] sm:text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  -{discountPct}%
+                </span>
+              )}
+            </div>
+            {hasDiscount && (
+              <p className="text-[10px] sm:text-xs text-slate-400 dark:text-slate-500 line-through tabular-nums mt-0.5">
+                {formatMZN(product.price)}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={!isDigital && product.stock <= 0}
+            onClick={() => void handleQuickAdd()}
+            className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold transition-colors min-h-[36px] sm:min-h-[40px] whitespace-nowrap shrink-0 ${
+              justAdded
+                ? 'bg-emerald-600 text-white'
+                : 'bg-[#0B1F3A] dark:bg-orange-500 hover:bg-orange-500 dark:hover:bg-orange-600 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-500 dark:disabled:text-slate-500 text-white'
+            }`}
+          >
+            {justAdded ? (
+              <>
+                <Check className="w-3.5 h-3.5" />
+                Adicionado
+              </>
+            ) : (
+              <>
+                <ShoppingCart className="w-3.5 h-3.5" />
+                {isDigital || product.stock > 0 ? 'Adicionar' : 'Esgotado'}
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+};
