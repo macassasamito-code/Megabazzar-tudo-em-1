@@ -21,7 +21,7 @@ git remote add origin https://github.com/SEU-UTILIZADOR/megabazzar.git
 git push -u origin main
 ```
 
-> **Segurança:** O ficheiro `.gitignore` já bloqueia `.env*`, `node_modules/`, `dist/`, `dev-dist/` e `server.js` para evitar envio de segredos ou ficheiros temporários. O ficheiro `firebase-applet-config.json` contém apenas a configuração pública do cliente Firebase e **deve permanecer no repositório** para o build funcionar na Hostinger.
+> **Segurança:** O ficheiro `.gitignore` já bloqueia `.env*`, `node_modules/`, `dist/` e `dev-dist/` para evitar envio de segredos ou artefactos temporários, mantendo o `server.js` e o `firebase-applet-config.json` (apenas configuração pública do cliente Firebase) prontos no repositório para o deploy na Hostinger.
 
 ---
 
