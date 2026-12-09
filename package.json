@@ -13,7 +13,8 @@
     "preview": "vite preview --host=0.0.0.0 --port=4173",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "lint:rules": "eslint firestore.rules"
+    "lint:rules": "eslint firestore.rules",
+    "postinstall": "node scripts/postinstall-build.mjs"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
