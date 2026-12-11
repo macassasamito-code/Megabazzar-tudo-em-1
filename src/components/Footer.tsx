@@ -5,7 +5,7 @@ import { LOGO_URL } from './Navbar';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export const Footer: React.FC = () => {
-  const { platformSettings } = useAuth();
+  const { platformSettings, merchantStore } = useAuth();
 
   return (
     <footer className="bg-[#0B1F3A] dark:bg-[#061224] text-slate-300 border-t border-white/10 mt-16 no-print transition-colors duration-200">
@@ -52,8 +52,15 @@ export const Footer: React.FC = () => {
               </Link>
             </li>
             <li>
-              <Link to="/abrir-loja" className="hover:text-orange-400 transition-colors">
-                Abrir Loja ou Registar Serviço
+              <Link
+                to={merchantStore ? '/comerciante' : '/abrir-loja'}
+                className="hover:text-orange-400 transition-colors"
+              >
+                {merchantStore
+                  ? merchantStore.status === 'PENDING_APPROVAL'
+                    ? 'Pedido da Loja Pendente de Aprovação'
+                    : 'Gerir a Minha Loja'
+                  : 'Abrir Loja ou Registar Serviço'}
               </Link>
             </li>
             <li>

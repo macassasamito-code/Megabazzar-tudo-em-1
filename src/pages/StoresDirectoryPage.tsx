@@ -15,8 +15,10 @@ import {
   isDemoStoreSlug,
 } from '../data/inclucomerceDemo';
 import { isSafeImageUrl } from '../utils/format';
+import { useAuth } from '../context/AuthContext';
 
 export const StoresDirectoryPage: React.FC = () => {
+  const { merchantStore } = useAuth();
   const [liveStores, setLiveStores] = useState<Store[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -86,10 +88,14 @@ export const StoresDirectoryPage: React.FC = () => {
             Ver Painel Exemplo
           </Link>
           <Link
-            to="/abrir-loja"
+            to={merchantStore ? '/comerciante' : '/abrir-loja'}
             className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold whitespace-nowrap"
           >
-            Abrir Loja / Serviço
+            {merchantStore?.status === 'PENDING_APPROVAL'
+              ? 'Pedido Pendente de Aprovação'
+              : merchantStore
+                ? 'Painel da Minha Loja'
+                : 'Abrir Loja / Serviço'}
           </Link>
         </div>
       </div>

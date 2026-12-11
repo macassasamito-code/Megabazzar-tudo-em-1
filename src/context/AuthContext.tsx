@@ -49,6 +49,7 @@ interface PendingProfilePayload {
 
 const PENDING_PROFILE_PREFIX = 'mbz_pending_profile_';
 const REDIRECT_ROLE_KEY = 'mbz_google_redirect_role';
+const inFlightProfileSync = new Map<string, Promise<UserProfile>>();
 
 function savePendingProfile(uid: string, payload: PendingProfilePayload): void {
   try {
@@ -145,35 +146,80 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const ensureGoogleProfileSynced = useCallback(
-    async (user: FirebaseUser, intendedRole: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER') => {
-      if (!user.emailVerified) return;
-      const userRef = doc(db, 'users', user.uid);
-      const snap = await getDoc(userRef);
-      const adminFlag = user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+  const syncUserDocument = useCallback(
+    async (
+      user: FirebaseUser,
+      adminFlag: boolean,
+      intendedRole: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER'
+    ): Promise<UserProfile> => {
+      const existingPromise = inFlightProfileSync.get(user.uid);
+      if (existingPromise) {
+        return existingPromise;
+      }
 
-      if (!snap.exists()) {
-        await setDoc(userRef, {
+      const task = (async (): Promise<UserProfile> => {
+        const userRef = doc(db, 'users', user.uid);
+        const snap = await getDoc(userRef);
+
+        if (snap.exists()) {
+          const data = snap.data() as UserProfile;
+          if (!adminFlag && intendedRole === 'MERCHANT' && data.role === 'CUSTOMER') {
+            await updateDoc(userRef, {
+              role: 'MERCHANT',
+              updatedAt: serverTimestamp(),
+            });
+            return { ...data, role: 'MERCHANT' };
+          }
+          return {
+            ...data,
+            role: adminFlag ? 'SUPER_ADMIN' : data.role,
+          };
+        }
+
+        const pending = consumePendingProfile(user.uid);
+        const initialRole: UserRole = adminFlag
+          ? 'SUPER_ADMIN'
+          : pending?.role || intendedRole || 'CUSTOMER';
+        const resolvedName =
+          pending?.fullName ||
+          user.displayName ||
+          user.email?.split('@')[0] ||
+          'Utilizador MEGABAZZAR';
+        const newProfile: UserProfile = {
           uid: user.uid,
-          fullName: (user.displayName || user.email?.split('@')[0] || 'Utilizador').slice(0, 120),
+          fullName: resolvedName.slice(0, 120),
           email: (user.email || '').slice(0, 160),
-          phone: '',
-          role: adminFlag ? 'SUPER_ADMIN' : intendedRole,
+          phone: (pending?.phone || '').slice(0, 30),
+          role: initialRole,
           province: 'Maputo Cidade',
           city: 'Maputo',
           favoriteProductIds: [],
+        };
+        await setDoc(userRef, {
+          ...newProfile,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-      } else if (intendedRole === 'MERCHANT' && snap.data().role === 'CUSTOMER') {
-        await updateDoc(userRef, {
-          role: 'MERCHANT',
-          updatedAt: serverTimestamp(),
-        });
-      }
+        return newProfile;
+      })().finally(() => {
+        inFlightProfileSync.delete(user.uid);
+      });
+
+      inFlightProfileSync.set(user.uid, task);
+      return task;
+    },
+    []
+  );
+
+  const ensureGoogleProfileSynced = useCallback(
+    async (user: FirebaseUser, intendedRole: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER') => {
+      if (!user.emailVerified) return;
+      const adminFlag = user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+      const synced = await syncUserDocument(user, adminFlag, intendedRole);
+      setProfile(synced);
       await refreshMerchantStore();
     },
-    [refreshMerchantStore]
+    [refreshMerchantStore, syncUserDocument]
   );
 
   useEffect(() => {
@@ -234,42 +280,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         setIsAdmin(adminFlag);
 
-        const userRef = doc(db, 'users', user.uid);
-        const snap = await getDoc(userRef);
-
-        if (snap.exists()) {
-          const data = snap.data() as UserProfile;
-          setProfile({
-            ...data,
-            role: adminFlag ? 'SUPER_ADMIN' : data.role,
-          });
-        } else {
-          const pending = consumePendingProfile(user.uid);
-          const initialRole: UserRole = adminFlag
-            ? 'SUPER_ADMIN'
-            : pending?.role || 'CUSTOMER';
-          const resolvedName =
-            pending?.fullName ||
-            user.displayName ||
-            user.email?.split('@')[0] ||
-            'Utilizador MEGABAZZAR';
-          const newProfile: UserProfile = {
-            uid: user.uid,
-            fullName: resolvedName.slice(0, 120),
-            email: (user.email || '').slice(0, 160),
-            phone: (pending?.phone || '').slice(0, 30),
-            role: initialRole,
-            province: 'Maputo Cidade',
-            city: 'Maputo',
-            favoriteProductIds: [],
-          };
-          await setDoc(userRef, {
-            ...newProfile,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          setProfile(newProfile);
+        let intendedRole: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER';
+        try {
+          if (sessionStorage.getItem(REDIRECT_ROLE_KEY) === 'MERCHANT') {
+            intendedRole = 'MERCHANT';
+          }
+        } catch {
+          // Ignore storage error
         }
+
+        const syncedProfile = await syncUserDocument(user, adminFlag, intendedRole);
+        setProfile(syncedProfile);
 
         if (adminFlag) {
           await initializePlatformDefaultsIfAdmin();
@@ -285,7 +306,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     return () => unsub();
-  }, [refreshMerchantStore, refreshSettings]);
+  }, [refreshMerchantStore, refreshSettings, syncUserDocument]);
 
   // Real-time notifications listener
   useEffect(() => {
@@ -320,8 +341,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signInWithGoogle = async (intendedRole: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER') => {
     try {
+      try {
+        sessionStorage.setItem(REDIRECT_ROLE_KEY, intendedRole);
+      } catch {
+        // Ignore storage limitations
+      }
       const cred = await signInWithPopup(auth, googleProvider);
       await ensureGoogleProfileSynced(cred.user, intendedRole);
+      try {
+        sessionStorage.removeItem(REDIRECT_ROLE_KEY);
+      } catch {
+        // Ignore storage limitations
+      }
     } catch (error: unknown) {
       const code = (error as { code?: string })?.code || '';
       const isTopWindow = typeof window !== 'undefined' && window.self === window.top;
@@ -329,11 +360,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isTopWindow &&
         (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
       ) {
-        try {
-          sessionStorage.setItem(REDIRECT_ROLE_KEY, intendedRole);
-        } catch {
-          // Ignore storage limitations
-        }
         await signInWithRedirect(auth, googleProvider);
         return;
       }

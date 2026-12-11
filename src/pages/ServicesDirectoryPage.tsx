@@ -25,8 +25,11 @@ import {
   isDemoStoreSlug,
 } from '../data/inclucomerceDemo';
 import { buildWhatsAppLink, isSafeImageUrl } from '../utils/format';
+import { useAuth } from '../context/AuthContext';
 
 export const ServicesDirectoryPage: React.FC = () => {
+  const { merchantStore } = useAuth();
+  const isPendingStore = merchantStore?.status === 'PENDING_APPROVAL';
   const [liveProviders, setLiveProviders] = useState<Store[]>([]);
   const [livePortfolio, setLivePortfolio] = useState<ServicePortfolioItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -122,13 +125,23 @@ export const ServicesDirectoryPage: React.FC = () => {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <Link
-                to="/abrir-loja?tipo=servicos"
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors min-h-[44px] whitespace-nowrap"
-              >
-                <Wrench className="w-4 h-4" />
-                Registar como Prestador
-              </Link>
+              {merchantStore ? (
+                <Link
+                  to="/comerciante"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors min-h-[44px] whitespace-nowrap"
+                >
+                  <Wrench className="w-4 h-4" />
+                  {isPendingStore ? 'Pedido Pendente de Aprovação' : 'Gerir Meu Perfil'}
+                </Link>
+              ) : (
+                <Link
+                  to="/abrir-loja?tipo=servicos"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors min-h-[44px] whitespace-nowrap"
+                >
+                  <Wrench className="w-4 h-4" />
+                  Registar como Prestador
+                </Link>
+              )}
               <Link
                 to="/comerciante?tab=portfolio"
                 className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-sm font-semibold transition-colors min-h-[44px] whitespace-nowrap"
@@ -265,10 +278,14 @@ export const ServicesDirectoryPage: React.FC = () => {
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                 <Link
-                  to="/abrir-loja?tipo=servicos"
+                  to={merchantStore ? '/comerciante' : '/abrir-loja?tipo=servicos'}
                   className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold"
                 >
-                  Registar Meu Serviço
+                  {isPendingStore
+                    ? 'Ver Estado do Pedido Pendente'
+                    : merchantStore
+                      ? 'Ir para o Meu Painel'
+                      : 'Registar Meu Serviço'}
                 </Link>
                 {hasFilters && (
                   <button
@@ -476,21 +493,34 @@ export const ServicesDirectoryPage: React.FC = () => {
         <section className="bg-[#0B1F3A] dark:bg-slate-900 dark:border dark:border-slate-800 text-white rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold text-orange-400">
-              Para Profissionais Independentes e Empresas de Serviços
+              {merchantStore
+                ? `A tua conta profissional · ${merchantStore.name}`
+                : 'Para Profissionais Independentes e Empresas de Serviços'}
             </p>
             <h2 className="mt-1.5 font-display text-2xl font-bold">
-              Prestas serviços em Moçambique? Mostra o teu trabalho no MEGABAZZAR.
+              {isPendingStore
+                ? 'O teu pedido de perfil/loja está pendente até aprovação.'
+                : merchantStore
+                  ? 'Gere o teu portfólio de serviços no teu painel.'
+                  : 'Prestas serviços em Moçambique? Mostra o teu trabalho no MEGABAZZAR.'}
             </h2>
             <p className="mt-2 text-sm text-slate-300 leading-relaxed">
-              Cria o teu perfil profissional, carrega fotos dos teus trabalhos na aba de Portfólio
-              e recebe contactos e pagamentos directos dos clientes sem comissões por serviço.
+              {isPendingStore
+                ? 'Já registaste o teu pedido. Assim que o administrador aprovar, o teu portfólio ficará visível ao público.'
+                : merchantStore
+                  ? 'Carrega mais fotos de trabalhos realizados na aba Portfólio do teu painel.'
+                  : 'Cria o teu perfil profissional, carrega fotos dos teus trabalhos na aba de Portfólio e recebe contactos e pagamentos directos dos clientes sem comissões por serviço.'}
             </p>
           </div>
           <Link
-            to="/abrir-loja?tipo=servicos"
+            to={merchantStore ? '/comerciante' : '/abrir-loja?tipo=servicos'}
             className="inline-flex items-center justify-center px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold whitespace-nowrap shrink-0 min-h-[44px]"
           >
-            Registar Meu Serviço Agora
+            {isPendingStore
+              ? 'Acompanhar Pedido Pendente'
+              : merchantStore
+                ? 'Ir para o Meu Painel'
+                : 'Registar Meu Serviço Agora'}
           </Link>
         </section>
       </div>

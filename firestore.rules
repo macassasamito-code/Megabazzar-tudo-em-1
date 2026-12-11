@@ -82,16 +82,23 @@ service cloud.firestore {
 
     function isValidMerchantProfile(data) {
       return data.keys().hasAll(['ownerId', 'fullName', 'businessName', 'phone', 'email', 'location', 'category', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'fullName', 'businessName', 'phone', 'email', 'province', 'location', 'category', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'fullName', 'businessName', 'phone', 'email', 'province',
+          'location', 'category', 'storeType', 'selectedPlan', 'missingFields',
+          'status', 'createdAt', 'updatedAt'
+        ])
         && isValidId(data.ownerId)
-        && isNonEmptyString(data.fullName, 120)
-        && isNonEmptyString(data.businessName, 120)
-        && isNonEmptyString(data.phone, 30)
+        && data.fullName is string && data.fullName.size() <= 120
+        && data.businessName is string && data.businessName.size() <= 120
+        && data.phone is string && data.phone.size() <= 30
         && isNonEmptyString(data.email, 160)
         && isOptionalString(data, 'province', 80)
-        && isNonEmptyString(data.location, 160)
-        && isNonEmptyString(data.category, 80)
-        && data.status in ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED']
+        && data.location is string && data.location.size() <= 160
+        && data.category is string && data.category.size() <= 80
+        && (!('storeType' in data) || data.storeType in ['PRODUCTS', 'SERVICES', 'DIGITAL', 'HYBRID'])
+        && (!('selectedPlan' in data) || data.selectedPlan in ['TRIAL', 'MONTHLY', 'QUARTERLY'])
+        && (!('missingFields' in data) || isValidStringArray(data.missingFields, 15))
+        && data.status in ['DRAFT', 'PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -115,11 +122,11 @@ service cloud.firestore {
         && data.description is string && data.description.size() <= 1000
         && isOptionalString(data, 'contactPhone', 30)
         && isOptionalString(data, 'contactEmail', 160)
-        && isNonEmptyString(data.whatsapp, 30)
-        && isNonEmptyString(data.province, 80)
+        && data.whatsapp is string && data.whatsapp.size() <= 30
+        && data.province is string && data.province.size() <= 80
         && isOptionalString(data, 'city', 80)
-        && isNonEmptyString(data.location, 200)
-        && isNonEmptyString(data.category, 80)
+        && data.location is string && data.location.size() <= 200
+        && data.category is string && data.category.size() <= 80
         && (!('storeType' in data) || data.storeType in ['PRODUCTS', 'SERVICES', 'DIGITAL', 'HYBRID'])
         && isOptionalString(data, 'serviceCategory', 80)
         && isOptionalString(data, 'serviceRateLabel', 100)
@@ -368,7 +375,7 @@ service cloud.firestore {
         && isNonEmptyString(data.storeName, 100)
         && isValidId(data.merchantId)
         && isOptionalString(data, 'merchantName', 120)
-        && data.planType in ['MONTHLY', 'QUARTERLY']
+        && data.planType in ['TRIAL', 'MONTHLY', 'QUARTERLY']
         && data.status in ['PENDING_PAYMENT', 'UNDER_REVIEW', 'ACTIVE', 'REJECTED', 'EXPIRED', 'SUSPENDED']
         && isOptionalString(data, 'startDate', 40)
         && isOptionalString(data, 'expirationDate', 40)
@@ -401,7 +408,7 @@ service cloud.firestore {
         && isNonEmptyString(data.storeName, 100)
         && isValidId(data.merchantId)
         && isNonEmptyString(data.merchantName, 120)
-        && data.planType in ['MONTHLY', 'QUARTERLY']
+        && data.planType in ['TRIAL', 'MONTHLY', 'QUARTERLY']
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 366
         && data.amountPaid is number && data.amountPaid > 0 && data.amountPaid <= 100000
         && data.paymentMethod in ['M-Pesa', 'e-Mola', 'mKesh']
@@ -438,7 +445,7 @@ service cloud.firestore {
         && isNonEmptyString(data.storeName, 100)
         && isValidId(data.merchantId)
         && isOptionalString(data, 'merchantName', 120)
-        && data.planType in ['MONTHLY', 'QUARTERLY']
+        && data.planType in ['TRIAL', 'MONTHLY', 'QUARTERLY']
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 366
         && data.amount is number && data.amount > 0 && data.amount <= 100000
         && data.paymentMethod in ['M-Pesa', 'e-Mola', 'mKesh']
@@ -513,11 +520,12 @@ service cloud.firestore {
 
     function isValidPlatformSettings(data) {
       return data.keys().hasAll(['monthlyPrice', 'monthlyDurationDays', 'quarterlyPrice', 'quarterlyDurationDays', 'officialContact1', 'officialContact2', 'updatedAt'])
-        && data.keys().hasOnly(['monthlyPrice', 'monthlyDurationDays', 'quarterlyPrice', 'quarterlyDurationDays', 'officialContact1', 'officialContact2', 'currency', 'timezone', 'updatedAt'])
+        && data.keys().hasOnly(['monthlyPrice', 'monthlyDurationDays', 'quarterlyPrice', 'quarterlyDurationDays', 'trialDurationDays', 'officialContact1', 'officialContact2', 'currency', 'timezone', 'updatedAt'])
         && data.monthlyPrice is number && data.monthlyPrice > 0 && data.monthlyPrice <= 100000
         && data.monthlyDurationDays is number && data.monthlyDurationDays >= 1 && data.monthlyDurationDays <= 365
         && data.quarterlyPrice is number && data.quarterlyPrice > 0 && data.quarterlyPrice <= 300000
         && data.quarterlyDurationDays is number && data.quarterlyDurationDays >= 1 && data.quarterlyDurationDays <= 366
+        && (!('trialDurationDays' in data) || (data.trialDurationDays is number && data.trialDurationDays >= 1 && data.trialDurationDays <= 365))
         && isNonEmptyString(data.officialContact1, 30)
         && isNonEmptyString(data.officialContact2, 30)
         && isOptionalString(data, 'currency', 10)
@@ -598,7 +606,7 @@ service cloud.firestore {
         && isValidMerchantProfile(incoming())
         && request.auth.uid == merchantId
         && incoming().ownerId == request.auth.uid
-        && incoming().status == 'PENDING'
+        && incoming().status in ['DRAFT', 'PENDING']
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(merchantId)
@@ -611,8 +619,20 @@ service cloud.firestore {
           isAdmin() ||
           (
             request.auth.uid == merchantId
+            && existing().status in ['DRAFT', 'PENDING']
+            && incoming().status in ['DRAFT', 'PENDING']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'businessName', 'phone', 'province', 'location',
+              'category', 'storeType', 'selectedPlan', 'missingFields', 'status', 'updatedAt'
+            ])
+          ) ||
+          (
+            request.auth.uid == merchantId
             && incoming().status == existing().status
-            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'businessName', 'phone', 'province', 'location', 'category', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'businessName', 'phone', 'province', 'location',
+              'category', 'storeType', 'selectedPlan', 'missingFields', 'updatedAt'
+            ])
           )
         );
       allow delete: if isValidId(merchantId) && isAdmin();
@@ -634,7 +654,7 @@ service cloud.firestore {
         && incoming().ownerId == request.auth.uid
         && incoming().slug == storeId
         && incoming().status == 'PENDING_APPROVAL'
-        && incoming().subscriptionStatus == 'PENDING_PAYMENT'
+        && incoming().subscriptionStatus in ['PENDING_PAYMENT', 'UNDER_REVIEW']
         && incoming().featured == false
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -785,7 +805,7 @@ service cloud.firestore {
 
       match /cart_items/{itemId} {
         allow get: if isValidId(userId) && isValidId(itemId) && isSignedIn() && request.auth.uid == userId;
-        allow list: if isValidId(userId) && isSignedIn() && request.auth.uid == userId && resource.data.userId == request.auth.uid;
+        allow list: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
         allow create: if isValidId(userId) && isValidId(itemId) && isVerified() && request.auth.uid == userId && isValidCartItem(incoming()) && incoming().userId == userId && incoming().addedAt == request.time;
         allow update: if isValidId(userId) && isValidId(itemId) && isVerified() && request.auth.uid == userId && isValidCartItem(incoming()) && incoming().userId == existing().userId && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'variation', 'unitPrice']);
         allow delete: if isValidId(userId) && isValidId(itemId) && isVerified() && request.auth.uid == userId;
@@ -974,7 +994,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             incoming().merchantId == request.auth.uid
-            && incoming().status == 'PENDING_PAYMENT'
+            && incoming().status in ['PENDING_PAYMENT', 'UNDER_REVIEW']
             && existsAfter(/databases/$(database)/documents/stores/$(storeId))
           )
         );
@@ -1102,7 +1122,7 @@ service cloud.firestore {
 
     match /reviews/{reviewId} {
       allow get: if isValidId(reviewId);
-      allow list: if resource.data.rating >= 1 && resource.data.rating <= 5;
+      allow list: if resource.data.storeId is string;
       allow create: if isValidId(reviewId)
         && isVerified()
         && isValidReview(incoming())

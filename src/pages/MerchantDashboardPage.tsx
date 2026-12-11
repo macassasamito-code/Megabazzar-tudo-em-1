@@ -60,6 +60,7 @@ import {
   STORE_OFFER_TYPE_LABELS,
   STORE_STATUS_LABELS,
   SUBMISSION_STATUS_LABELS,
+  SUBSCRIPTION_PLAN_LABELS,
   SUBSCRIPTION_STATUS_LABELS,
   getServiceProfessionName,
   type DeliveryStatus,
@@ -574,22 +575,28 @@ export const MerchantDashboardPage: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      {/* Subscription Alert Banner */}
-      {merchantStore.subscriptionStatus !== 'ACTIVE' && (
+      {/* Subscription & Pending Approval Alert Banner */}
+      {(merchantStore.subscriptionStatus !== 'ACTIVE' || merchantStore.status !== 'APPROVED') && (
         <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
               <p className="text-sm font-bold text-amber-950 dark:text-amber-200">
-                Estado da Assinatura: {SUBSCRIPTION_STATUS_LABELS[merchantStore.subscriptionStatus]}{' '}
-                · Loja: {STORE_STATUS_LABELS[merchantStore.status]}
+                {merchantStore.status === 'PENDING_APPROVAL'
+                  ? 'Pedido da Loja Pendente de Aprovação'
+                  : `Loja: ${STORE_STATUS_LABELS[merchantStore.status]}`}{' '}
+                · Acesso: {SUBSCRIPTION_STATUS_LABELS[merchantStore.subscriptionStatus]}
+                {merchantSubscription?.planType === 'TRIAL' ? ' (Modo Experimental)' : ''}
               </p>
-              <p className="text-xs text-amber-900 dark:text-amber-300/90 mt-0.5 leading-relaxed">
-                {merchantStore.subscriptionStatus === 'EXPIRED'
-                  ? 'A tua assinatura expirou e a vitrine pública foi temporariamente desactivada. Todos os teus produtos e pedidos continuam preservados — renova agora para reactivar.'
-                  : merchantStore.subscriptionStatus === 'UNDER_REVIEW'
-                    ? 'Recebemos o teu comprovativo! A assinatura está em análise pela administração MEGABAZZAR.'
-                    : 'Submete o comprovativo da assinatura (175 MT mensal ou 300 MT trimestral) para que a administração verifique e active a tua vitrine pública.'}
+              <p className="text-xs text-amber-900 dark:text-amber-300/90 mt-1 leading-relaxed">
+                {merchantStore.status === 'PENDING_APPROVAL' &&
+                merchantSubscription?.planType === 'TRIAL'
+                  ? 'O teu pedido em Modo Experimental foi registado e está a aguardar aprovação do administrador. Assim que for aprovado, o administrador define o tempo de validade e a tua vitrine fica activa.'
+                  : merchantStore.subscriptionStatus === 'EXPIRED'
+                    ? 'O teu tempo de acesso expirou e a vitrine pública foi temporariamente desactivada. Todos os teus produtos e pedidos continuam preservados — solicita renovação ou envia um comprovativo.'
+                    : merchantStore.subscriptionStatus === 'UNDER_REVIEW'
+                      ? 'Recebemos o teu pedido/comprovativo! A tua loja está em análise pela administração MEGABAZZAR para aprovação.'
+                      : 'O teu pedido de loja está registado como pendente até aprovação da administração. Podes submeter o comprovativo de assinatura ou aguardar a validação do administrador.'}
               </p>
             </div>
           </div>
@@ -598,10 +605,35 @@ export const MerchantDashboardPage: React.FC = () => {
             onClick={() => switchTab('assinatura')}
             className="px-4 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold whitespace-nowrap shrink-0"
           >
-            Gerir Assinatura
+            Ver Estado e Assinatura
           </button>
         </div>
       )}
+
+      {merchantStore.status === 'APPROVED' &&
+        merchantStore.subscriptionStatus === 'ACTIVE' &&
+        merchantSubscription?.planType === 'TRIAL' && (
+          <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-bold text-emerald-950 dark:text-emerald-200">
+                Modo Experimental Activo
+                {daysRemaining !== null ? ` · Restam ${daysRemaining} dias` : ''}
+              </p>
+              <p className="text-xs text-emerald-800 dark:text-emerald-300 mt-0.5 leading-relaxed">
+                A tua loja está activa em período experimental controlado pela administração. Podes
+                publicar produtos, serviços e receber pedidos normalmente ou mudar para um plano pago
+                quando desejares.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => switchTab('assinatura')}
+              className="px-4 py-2 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              Ver Prazo / Planos
+            </button>
+          </div>
+        )}
 
       {statusMessage && (
         <div className="mb-6 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-sm text-emerald-800 dark:text-emerald-300 font-medium">
@@ -1925,9 +1957,22 @@ export const MerchantDashboardPage: React.FC = () => {
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Plano Actual</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Modalidade / Plano</p>
                   <p className="mt-1 font-semibold text-slate-900 dark:text-slate-100">
-                    {merchantSubscription?.planType === 'QUARTERLY' ? 'Trimestral (90 dias)' : 'Mensal (30 dias)'}
+                    {merchantSubscription
+                      ? `${SUBSCRIPTION_PLAN_LABELS[merchantSubscription.planType]}${
+                          merchantSubscription.startDate && merchantSubscription.expirationDate
+                            ? ` (${Math.max(
+                                0,
+                                Math.round(
+                                  (new Date(merchantSubscription.expirationDate).getTime() -
+                                    new Date(merchantSubscription.startDate).getTime()) /
+                                    (1000 * 60 * 60 * 24)
+                                )
+                              )} dias)`
+                            : ''
+                        }`
+                      : 'Pendente'}
                   </p>
                 </div>
                 <div>
@@ -1951,6 +1996,7 @@ export const MerchantDashboardPage: React.FC = () => {
                 store={merchantStore}
                 merchantName={profile?.fullName || firebaseUser.displayName || merchantStore.name}
                 settings={platformSettings}
+                currentPlanType={merchantSubscription?.planType}
                 onSubmitted={async () => {
                   await refreshMerchantStore();
                   await loadMerchantData();
@@ -1978,7 +2024,7 @@ export const MerchantDashboardPage: React.FC = () => {
                             {sub.submissionCode} · {sub.paymentMethod} → {sub.destinationNumber}
                           </p>
                           <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-0.5 tabular-nums">
-                            {sub.planType === 'QUARTERLY' ? 'Plano Trimestral' : 'Plano Mensal'} ·{' '}
+                            {SUBSCRIPTION_PLAN_LABELS[sub.planType]} ·{' '}
                             {formatMZN(sub.amountPaid)}
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -2040,7 +2086,7 @@ export const MerchantDashboardPage: React.FC = () => {
                                 { label: 'Loja', value: rec.storeName },
                                 {
                                   label: 'Plano',
-                                  value: `${rec.planType === 'QUARTERLY' ? 'Trimestral' : 'Mensal'} (${rec.durationDays} dias)`,
+                                  value: `${SUBSCRIPTION_PLAN_LABELS[rec.planType]} (${rec.durationDays} dias)`,
                                 },
                                 { label: 'Valor Pago', value: formatMZN(rec.amount) },
                                 { label: 'Método', value: rec.paymentMethod },

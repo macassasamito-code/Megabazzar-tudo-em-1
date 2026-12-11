@@ -122,6 +122,7 @@ export async function savePlatformSettings(settings: Omit<PlatformSettings, 'upd
       monthlyDurationDays: Number(settings.monthlyDurationDays),
       quarterlyPrice: Number(settings.quarterlyPrice),
       quarterlyDurationDays: Number(settings.quarterlyDurationDays),
+      trialDurationDays: Number(settings.trialDurationDays || 14),
       officialContact1: settings.officialContact1.trim().slice(0, 30),
       officialContact2: settings.officialContact2.trim().slice(0, 30),
       currency: 'MT',
@@ -133,7 +134,7 @@ export async function savePlatformSettings(settings: Omit<PlatformSettings, 'upd
       action: 'UPDATE_PLATFORM_SETTINGS',
       targetType: 'platform_settings',
       targetId: 'global',
-      details: `Mensal: ${settings.monthlyPrice} MT (${settings.monthlyDurationDays}d) | Trimestral: ${settings.quarterlyPrice} MT (${settings.quarterlyDurationDays}d) | Contactos: ${settings.officialContact1}, ${settings.officialContact2}`,
+      details: `Mensal: ${settings.monthlyPrice} MT (${settings.monthlyDurationDays}d) | Trimestral: ${settings.quarterlyPrice} MT (${settings.quarterlyDurationDays}d) | Experimental padrão: ${settings.trialDurationDays || 14}d | Contactos: ${settings.officialContact1}, ${settings.officialContact2}`,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -223,22 +224,74 @@ export async function initializePlatformDefaultsIfAdmin(): Promise<void> {
   }
 }
 
+export async function saveMerchantRegistrationDraft(input: {
+  fullName: string;
+  businessName: string;
+  phone: string;
+  whatsapp: string;
+  province: string;
+  location: string;
+  category: string;
+  storeType: StoreOfferType;
+  selectedPlan: SubscriptionPlanType;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+
+  const profileRef = doc(db, 'merchant_profiles', user.uid);
+  const existing = await getDoc(profileRef).catch(() => null);
+  if (existing?.exists() && existing.data()?.status && existing.data()?.status !== 'DRAFT') {
+    return;
+  }
+
+  const missingFields: string[] = [];
+  if (!input.businessName.trim()) missingFields.push('Nome da loja/serviço');
+  if (!input.phone.trim() && !input.whatsapp.trim()) missingFields.push('Telefone/WhatsApp');
+  if (!input.location.trim()) missingFields.push('Endereço/Bairro');
+
+  const now = serverTimestamp();
+  const mutableFields = {
+    fullName: (input.fullName || user.displayName || 'Por completar').trim().slice(0, 120),
+    businessName: input.businessName.trim().slice(0, 120),
+    phone: (input.phone || input.whatsapp || '').trim().slice(0, 30),
+    province: (input.province || 'Maputo Cidade').trim().slice(0, 80),
+    location: input.location.trim().slice(0, 160),
+    category: (input.category || 'outras-categorias').trim().slice(0, 80),
+    storeType: input.storeType,
+    selectedPlan: input.selectedPlan,
+    missingFields: missingFields.slice(0, 15),
+    status: 'DRAFT' as const,
+    updatedAt: now,
+  };
+
+  if (existing?.exists()) {
+    await updateDoc(profileRef, mutableFields).catch(() => undefined);
+  } else {
+    await setDoc(profileRef, {
+      ownerId: user.uid,
+      email: (user.email || '').trim().slice(0, 160),
+      ...mutableFields,
+      createdAt: now,
+    }).catch(() => undefined);
+  }
+}
+
 export async function registerMerchantAndStore(input: {
   fullName: string;
   businessName: string;
   storeSlug?: string;
-  phone: string;
-  whatsapp: string;
+  phone?: string;
+  whatsapp?: string;
   email: string;
-  province: string;
-  city: string;
-  location: string;
-  category: string;
+  province?: string;
+  city?: string;
+  location?: string;
+  category?: string;
   storeType?: StoreOfferType;
   serviceCategory?: string;
   serviceRateLabel?: string;
   serviceExperience?: string;
-  description: string;
+  description?: string;
   openingHours?: string;
   pickupEnabled?: boolean;
   localDeliveryEnabled?: boolean;
@@ -250,9 +303,12 @@ export async function registerMerchantAndStore(input: {
   const user = auth.currentUser;
   if (!user) throw new Error('É necessário iniciar sessão para registar a sua loja.');
 
-  const slug = slugifyStore(input.storeSlug || input.businessName);
+  const resolvedBusinessName =
+    input.businessName.trim() ||
+    (input.fullName.trim() ? `Espaço ${input.fullName.trim()}` : 'Nova Loja MEGABAZZAR');
+  const slug = slugifyStore(input.storeSlug || resolvedBusinessName);
   if (slug.length < 2) {
-    throw new Error('O nome ou link da loja precisa de pelo menos 2 caracteres alfanuméricos.');
+    throw new Error('O nome ou endereço da loja precisa de pelo menos 2 caracteres.');
   }
 
   const storeRef = doc(db, 'stores', slug);
@@ -266,6 +322,29 @@ export async function registerMerchantAndStore(input: {
     handleFirestoreError(error, OperationType.GET, `stores/${slug}`);
   }
 
+  const cleanFullName = (
+    input.fullName.trim() ||
+    user.displayName ||
+    user.email?.split('@')[0] ||
+    'Comerciante'
+  ).slice(0, 120);
+  const cleanPhone = (input.phone || '').trim().slice(0, 30);
+  const cleanWhatsapp = (input.whatsapp || cleanPhone).trim().slice(0, 30);
+  const cleanProvince = (input.province || 'Maputo Cidade').trim().slice(0, 80);
+  const cleanCity = (input.city || '').trim().slice(0, 80);
+  const cleanLocation = (input.location || '').trim().slice(0, 200);
+  const cleanCategory = (input.category || 'outras-categorias').trim().slice(0, 80);
+  const cleanDescription = (input.description || '').trim().slice(0, 1000);
+
+  const missingFields: string[] = [];
+  if (!cleanPhone && !cleanWhatsapp) missingFields.push('Telefone / WhatsApp');
+  if (!cleanLocation) missingFields.push('Endereço / Bairro');
+  if (!cleanCity) missingFields.push('Cidade');
+  if (!cleanDescription) missingFields.push('Descrição');
+
+  const isTrial = input.planType === 'TRIAL';
+  const initialSubStatus = isTrial ? 'UNDER_REVIEW' : 'PENDING_PAYMENT';
+
   try {
     const batch = writeBatch(db);
     const now = serverTimestamp();
@@ -277,56 +356,68 @@ export async function registerMerchantAndStore(input: {
       if (currentData.role === 'CUSTOMER') {
         batch.update(userRef, {
           role: 'MERCHANT',
-          fullName: input.fullName.trim().slice(0, 120),
-          phone: input.phone.trim().slice(0, 30),
-          province: input.province.trim().slice(0, 80),
-          city: input.city.trim().slice(0, 80),
+          fullName: cleanFullName,
+          phone: cleanPhone,
+          province: cleanProvince,
+          city: cleanCity,
           updatedAt: now,
         });
       }
     } else {
       batch.set(userRef, {
         uid: user.uid,
-        fullName: input.fullName.trim().slice(0, 120),
+        fullName: cleanFullName,
         email: (user.email || input.email).trim().slice(0, 160),
-        phone: input.phone.trim().slice(0, 30),
+        phone: cleanPhone,
         role: 'MERCHANT',
-        province: input.province.trim().slice(0, 80),
-        city: input.city.trim().slice(0, 80),
+        province: cleanProvince,
+        city: cleanCity,
         favoriteProductIds: [],
         createdAt: now,
         updatedAt: now,
       });
     }
 
-    batch.set(doc(db, 'merchant_profiles', user.uid), {
-      ownerId: user.uid,
-      fullName: input.fullName.trim().slice(0, 120),
-      businessName: input.businessName.trim().slice(0, 120),
-      phone: input.phone.trim().slice(0, 30),
-      email: (user.email || input.email).trim().slice(0, 160),
-      province: input.province.trim().slice(0, 80),
-      location: input.location.trim().slice(0, 160),
-      category: input.category.trim().slice(0, 80),
-      status: 'PENDING',
-      createdAt: now,
+    const merchantProfileRef = doc(db, 'merchant_profiles', user.uid);
+    const existingProfileSnap = await getDoc(merchantProfileRef).catch(() => null);
+    const merchantProfileMutable = {
+      fullName: cleanFullName,
+      businessName: resolvedBusinessName.slice(0, 120),
+      phone: cleanPhone || cleanWhatsapp,
+      province: cleanProvince,
+      location: cleanLocation.slice(0, 160),
+      category: cleanCategory,
+      storeType: input.storeType || 'PRODUCTS',
+      selectedPlan: input.planType,
+      missingFields: missingFields.slice(0, 15),
+      status: 'PENDING' as const,
       updatedAt: now,
-    });
+    };
+    if (existingProfileSnap?.exists()) {
+      batch.update(merchantProfileRef, merchantProfileMutable);
+    } else {
+      batch.set(merchantProfileRef, {
+        ownerId: user.uid,
+        email: (user.email || input.email).trim().slice(0, 160),
+        ...merchantProfileMutable,
+        createdAt: now,
+      });
+    }
 
     batch.set(storeRef, {
       ownerId: user.uid,
-      name: input.businessName.trim().slice(0, 100),
+      name: resolvedBusinessName.slice(0, 100),
       slug,
       logoUrl: '',
       bannerUrl: '',
-      description: input.description.trim().slice(0, 1000) || `Loja oficial ${input.businessName.trim()} no MEGABAZZAR.`,
-      contactPhone: input.phone.trim().slice(0, 30),
+      description: cleanDescription || `Vitrine ${resolvedBusinessName} no MEGABAZZAR.`,
+      contactPhone: cleanPhone,
       contactEmail: (user.email || input.email).trim().slice(0, 160),
-      whatsapp: input.whatsapp.trim().slice(0, 30),
-      province: input.province.trim().slice(0, 80),
-      city: input.city.trim().slice(0, 80),
-      location: input.location.trim().slice(0, 200),
-      category: input.category.trim().slice(0, 80),
+      whatsapp: cleanWhatsapp,
+      province: cleanProvince,
+      city: cleanCity,
+      location: cleanLocation,
+      category: cleanCategory,
       storeType: input.storeType || 'PRODUCTS',
       serviceCategory: (input.serviceCategory || '').trim().slice(0, 80),
       serviceRateLabel: (input.serviceRateLabel || '').trim().slice(0, 100),
@@ -335,10 +426,10 @@ export async function registerMerchantAndStore(input: {
       pickupEnabled: input.pickupEnabled ?? true,
       localDeliveryEnabled: input.localDeliveryEnabled ?? true,
       deliveryFee: Number(input.deliveryFee ?? 0),
-      deliveryAreas: (input.deliveryAreas || input.city || input.province).slice(0, 300),
+      deliveryAreas: (input.deliveryAreas || cleanCity || cleanProvince).slice(0, 300),
       estimatedDeliveryTime: (input.estimatedDeliveryTime || 'Mesmo dia ou 24h').slice(0, 120),
       status: 'PENDING_APPROVAL',
-      subscriptionStatus: 'PENDING_PAYMENT',
+      subscriptionStatus: initialSubStatus,
       subscriptionExpiresAt: '',
       featured: false,
       createdAt: now,
@@ -347,11 +438,11 @@ export async function registerMerchantAndStore(input: {
 
     batch.set(doc(db, 'subscriptions', slug), {
       storeId: slug,
-      storeName: input.businessName.trim().slice(0, 100),
+      storeName: resolvedBusinessName.slice(0, 100),
       merchantId: user.uid,
-      merchantName: input.fullName.trim().slice(0, 120),
+      merchantName: cleanFullName,
       planType: input.planType,
-      status: 'PENDING_PAYMENT',
+      status: initialSubStatus,
       startDate: '',
       expirationDate: '',
       approvedBy: '',
@@ -371,9 +462,13 @@ export async function registerMerchantAndStore(input: {
       recipientId: 'SUPER_ADMIN_BROADCAST',
       recipientRole: 'SUPER_ADMIN',
       type: 'NEW_STORE_APPLICATION',
-      title: 'Nova candidatura de loja',
-      message: `${input.businessName} (${input.fullName}) submeteu candidatura em ${input.province}.`,
-      link: '/admin?tab=stores',
+      title: isTrial
+        ? `Novo pedido Modo Experimental: ${resolvedBusinessName}`
+        : `Nova candidatura de loja: ${resolvedBusinessName}`,
+      message: `${cleanFullName} submeteu "${resolvedBusinessName}" (${isTrial ? 'Modo Experimental' : input.planType}) em ${cleanProvince}.${
+        missingFields.length > 0 ? ` Dados por completar: ${missingFields.join(', ')}.` : ''
+      }`,
+      link: '/admin?tab=lojas',
     });
 
     await writeAuditLog({
@@ -381,7 +476,9 @@ export async function registerMerchantAndStore(input: {
       action: 'REGISTER_STORE',
       targetType: 'stores',
       targetId: slug,
-      details: `Nova loja registada: ${input.businessName} (/loja/${slug})`,
+      details: `Nova vitrine registada: ${resolvedBusinessName} (/loja/${slug}) | Plano: ${input.planType}${
+        missingFields.length > 0 ? ` | Campos em falta: ${missingFields.join(', ')}` : ''
+      }`,
     });
 
     return { storeSlug: slug };
@@ -718,7 +815,7 @@ export async function adminExtendSubscriptionManually(params: {
       ? new Date(params.store.subscriptionExpiresAt)
       : now;
   const newExpiry = addDaysISO(base, params.extraDays);
-  const receiptNumber = generateCode('EXT-ADM');
+  const receiptNumber = generateCode(params.planType === 'TRIAL' ? 'EXP-ADM' : 'EXT-ADM');
 
   try {
     const batch = writeBatch(db);
@@ -754,14 +851,22 @@ export async function adminExtendSubscriptionManually(params: {
       { merge: true }
     );
 
+    const mpSnap = await getDoc(doc(db, 'merchant_profiles', params.store.ownerId)).catch(() => null);
+    if (mpSnap?.exists()) {
+      batch.update(mpSnap.ref, { status: 'APPROVED', updatedAt: nowTs });
+    }
+
     await batch.commit();
 
     await createNotification({
       recipientId: params.store.ownerId,
       recipientRole: 'MERCHANT',
       type: 'SUBSCRIPTION_EXTENDED',
-      title: 'Assinatura estendida pelo administrador',
-      message: `A assinatura da loja ${params.store.name} foi estendida por +${params.extraDays} dias. Motivo: ${params.reason || 'Ajuste administrativo'}.`,
+      title:
+        params.planType === 'TRIAL'
+          ? 'Modo Experimental activado pelo administrador'
+          : 'Assinatura activada pelo administrador',
+      message: `A vitrine ${params.store.name} foi activada por ${params.extraDays} dias. Motivo: ${params.reason || 'Ajuste administrativo'}.`,
       link: '/comerciante?tab=assinatura',
     });
 
@@ -770,12 +875,99 @@ export async function adminExtendSubscriptionManually(params: {
       action: 'EXTEND_SUBSCRIPTION_MANUAL',
       targetType: 'subscriptions',
       targetId: params.store.slug,
-      details: `+${params.extraDays} dias até ${newExpiry}. Motivo: ${params.reason}`,
+      details: `${params.planType}: +${params.extraDays} dias até ${newExpiry}. Motivo: ${params.reason}`,
     });
 
     return newExpiry;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `subscriptions/${params.store.slug}`);
+  }
+}
+
+export async function adminApproveStoreWithTimeLimit(params: {
+  store: Store;
+  durationDays: number;
+  planType: SubscriptionPlanType;
+  reason?: string;
+}): Promise<string> {
+  const admin = auth.currentUser;
+  if (!admin) throw new Error('Sessão de administrador necessária.');
+
+  const days = Math.max(0, Math.min(365, Math.round(params.durationDays)));
+  const now = new Date();
+  const expirationDateIso = addDaysISO(now, days);
+  const receiptNumber = generateCode(params.planType === 'TRIAL' ? 'EXP-ADM' : 'APR-ADM');
+  const isExpiredImmediately = days === 0;
+
+  try {
+    const batch = writeBatch(db);
+    const nowTs = serverTimestamp();
+
+    batch.update(doc(db, 'stores', params.store.slug), {
+      status: 'APPROVED',
+      subscriptionStatus: isExpiredImmediately ? 'EXPIRED' : 'ACTIVE',
+      subscriptionExpiresAt: expirationDateIso,
+      updatedAt: nowTs,
+    });
+
+    const subSnap = await getDoc(doc(db, 'subscriptions', params.store.slug)).catch(() => null);
+    const existingSub = subSnap?.exists() ? (subSnap.data() as SubscriptionRecord) : null;
+
+    batch.set(
+      doc(db, 'subscriptions', params.store.slug),
+      {
+        storeId: params.store.slug,
+        storeName: params.store.name,
+        merchantId: params.store.ownerId,
+        merchantName: existingSub?.merchantName || '',
+        planType: params.planType,
+        status: isExpiredImmediately ? 'EXPIRED' : 'ACTIVE',
+        startDate: existingSub?.startDate || now.toISOString(),
+        expirationDate: expirationDateIso,
+        approvedBy: admin.uid,
+        approvedByEmail: (admin.email || BOOTSTRAP_ADMIN_EMAIL).slice(0, 160),
+        verifiedAt: now.toISOString(),
+        receiptNumber,
+        reminder7dSent: false,
+        reminder3dSent: false,
+        reminder0dSent: isExpiredImmediately,
+        createdAt: existingSub?.createdAt || nowTs,
+        updatedAt: nowTs,
+      },
+      { merge: true }
+    );
+
+    const mpSnap = await getDoc(doc(db, 'merchant_profiles', params.store.ownerId)).catch(() => null);
+    if (mpSnap?.exists()) {
+      batch.update(mpSnap.ref, { status: 'APPROVED', updatedAt: nowTs });
+    }
+
+    await batch.commit();
+
+    await createNotification({
+      recipientId: params.store.ownerId,
+      recipientRole: 'MERCHANT',
+      type: 'STORE_APPROVED_WITH_LIMIT',
+      title: isExpiredImmediately
+        ? `Tempo experimental de ${params.store.name} encerrado`
+        : `Loja ${params.store.name} aprovada e activa!`,
+      message: isExpiredImmediately
+        ? 'O acesso experimental desta vitrine foi encerrado pelo administrador. Podes activar um plano mensal ou trimestral no painel.'
+        : `O administrador aprovou o teu pedido${params.planType === 'TRIAL' ? ' em Modo Experimental' : ''} com validade de ${days} dia(s). Já podes publicar e atender clientes.`,
+      link: '/comerciante',
+    });
+
+    await writeAuditLog({
+      actorRole: 'SUPER_ADMIN',
+      action: isExpiredImmediately ? 'EXPIRE_TRIAL_ACCESS' : 'APPROVE_AND_SET_TIME_LIMIT',
+      targetType: 'stores',
+      targetId: params.store.slug,
+      details: `Plano: ${params.planType} | Prazo definido a partir de hoje: ${days} dia(s) (até ${expirationDateIso}). ${params.reason || ''}`.trim(),
+    });
+
+    return expirationDateIso;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `stores/${params.store.slug}`);
   }
 }
 
@@ -1186,15 +1378,23 @@ export async function merchantUpdateOrderStatus(params: {
     });
 
     // Also sync matching direct payment record if any
-    const paySnap = await getDocs(
-      query(collection(db, 'payments'), where('orderId', '==', params.orderId))
-    );
-    for (const p of paySnap.docs) {
-      if (params.paymentStatus === 'CONFIRMED' || params.paymentStatus === 'FAILED') {
-        await updateDoc(p.ref, {
-          status: params.paymentStatus,
-          updatedAt: serverTimestamp(),
-        });
+    const uid = auth.currentUser?.uid;
+    const payQuery = uid
+      ? query(
+          collection(db, 'payments'),
+          where('orderId', '==', params.orderId),
+          where('merchantOwnerId', '==', uid)
+        )
+      : query(collection(db, 'payments'), where('orderId', '==', params.orderId));
+    const paySnap = await getDocs(payQuery).catch(() => null);
+    if (paySnap) {
+      for (const p of paySnap.docs) {
+        if (params.paymentStatus === 'CONFIRMED' || params.paymentStatus === 'FAILED') {
+          await updateDoc(p.ref, {
+            status: params.paymentStatus,
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
     }
 

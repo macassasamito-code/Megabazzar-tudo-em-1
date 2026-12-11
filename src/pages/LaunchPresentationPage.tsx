@@ -6,7 +6,7 @@ import { LOGO_URL } from '../components/Navbar';
 import { formatMZN } from '../utils/format';
 
 export const LaunchPresentationPage: React.FC = () => {
-  const { platformSettings } = useAuth();
+  const { platformSettings, merchantStore } = useAuth();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const quarterlySavings = platformSettings.monthlyPrice * 3 - platformSettings.quarterlyPrice;
@@ -251,10 +251,14 @@ export const LaunchPresentationPage: React.FC = () => {
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link
-              to="/abrir-loja"
+              to={merchantStore ? '/comerciante' : '/abrir-loja'}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#0B1F3A] hover:bg-[#112C52] text-white text-sm font-bold transition-colors"
             >
-              Abrir Minha Loja Agora
+              {merchantStore?.status === 'PENDING_APPROVAL'
+                ? 'Acompanhar Pedido Pendente'
+                : merchantStore
+                  ? 'Gerir a Minha Loja'
+                  : 'Abrir Minha Loja Agora'}
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link

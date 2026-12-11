@@ -15,7 +15,7 @@ export type SubscriptionStatus =
   | 'EXPIRED'
   | 'SUSPENDED';
 
-export type SubscriptionPlanType = 'MONTHLY' | 'QUARTERLY';
+export type SubscriptionPlanType = 'TRIAL' | 'MONTHLY' | 'QUARTERLY';
 
 export type MobileMoneyMethod = 'M-Pesa' | 'e-Mola' | 'mKesh';
 export type OrderPaymentMethod = MobileMoneyMethod | 'Pagamento na Entrega';
@@ -61,7 +61,10 @@ export interface MerchantProfile {
   province?: string;
   location: string;
   category: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+  storeType?: StoreOfferType;
+  selectedPlan?: SubscriptionPlanType;
+  missingFields?: string[];
+  status: 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -363,6 +366,7 @@ export interface PlatformSettings {
   monthlyDurationDays: number;
   quarterlyPrice: number;
   quarterlyDurationDays: number;
+  trialDurationDays?: number;
   officialContact1: string;
   officialContact2: string;
   currency: string;
@@ -389,6 +393,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   monthlyDurationDays: 30,
   quarterlyPrice: 300,
   quarterlyDurationDays: 90,
+  trialDurationDays: 14,
   officialContact1: '876568561',
   officialContact2: '846568561',
   currency: 'MT',
@@ -503,6 +508,12 @@ export const PAYMENT_STATUS_LABELS: Record<OrderPaymentStatus, string> = {
   PROOF_SUBMITTED: 'Comprovativo Enviado',
   CONFIRMED: 'Confirmado pelo Comerciante',
   FAILED: 'Falhado / Não Recebido',
+};
+
+export const SUBSCRIPTION_PLAN_LABELS: Record<SubscriptionPlanType, string> = {
+  TRIAL: 'Modo Experimental',
+  MONTHLY: 'Plano Mensal',
+  QUARTERLY: 'Plano Trimestral',
 };
 
 export const SUBMISSION_STATUS_LABELS: Record<SubmissionReviewStatus, string> = {

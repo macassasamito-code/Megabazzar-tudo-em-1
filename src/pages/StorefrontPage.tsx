@@ -57,7 +57,7 @@ import { ProductCard } from '../components/ProductCard';
 
 export const StorefrontPage: React.FC = () => {
   const { storeSlug } = useParams<{ storeSlug: string }>();
-  const { firebaseUser, profile, isAdmin } = useAuth();
+  const { firebaseUser, profile, merchantStore, isAdmin } = useAuth();
 
   const [store, setStore] = useState<Store | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -258,11 +258,23 @@ export const StorefrontPage: React.FC = () => {
                 : 'A Inclucomerce é um exemplo de loja de produtos físicos e digitais para mostrar como funciona o MEGABAZZAR.'}
             </p>
             <Link
-              to={isInclucomerceDemo ? '/painel-demo' : '/abrir-loja?tipo=servicos'}
+              to={
+                isInclucomerceDemo
+                  ? '/painel-demo'
+                  : merchantStore
+                    ? '/comerciante'
+                    : '/abrir-loja?tipo=servicos'
+              }
               className="inline-flex items-center gap-1.5 font-semibold text-white underline underline-offset-2 whitespace-nowrap shrink-0"
             >
               <LayoutDashboard className="w-4 h-4 text-orange-400" />
-              {isInclucomerceDemo ? 'Ver Painel desta Loja →' : 'Criar Meu Perfil de Serviços →'}
+              {isInclucomerceDemo
+                ? 'Ver Painel desta Loja →'
+                : merchantStore?.status === 'PENDING_APPROVAL'
+                  ? 'Pedido de Loja Pendente →'
+                  : merchantStore
+                    ? 'Ir para o Meu Painel →'
+                    : 'Criar Meu Perfil de Serviços →'}
             </Link>
           </div>
         </div>

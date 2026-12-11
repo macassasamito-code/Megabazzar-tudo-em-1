@@ -1,20 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  Clock,
   Layers,
+  ShieldCheck,
+  Sparkles,
   Store as StoreIcon,
   Wrench,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { registerMerchantAndStore } from '../services/firestoreService';
+import {
+  registerMerchantAndStore,
+  saveMerchantRegistrationDraft,
+} from '../services/firestoreService';
 import {
   DEFAULT_CATEGORIES,
   MOZAMBIQUE_PROVINCES,
   SERVICE_PROFESSIONS,
+  STORE_STATUS_LABELS,
+  SUBSCRIPTION_STATUS_LABELS,
   type StoreOfferType,
   type SubscriptionPlanType,
 } from '../types/megabazzar';
@@ -34,8 +42,9 @@ const OFFER_TYPE_OPTIONS: {
   },
   {
     value: 'SERVICES',
-    title: 'Prestador de Serviços',
-    subtitle: 'Jardineiro, Babá, Diarista, Canalizador, Carpinteiro, Pedreiro, Arquitecto e mais, com Portfólio de fotos.',
+    title: 'Prestador de Serviços & Portfólio',
+    subtitle:
+      'Jardineiro, Babá, Diarista, Canalizador, Carpinteiro, Pedreiro, Arquitecto e mais, com Portfólio de fotos.',
     icon: Wrench,
   },
   {
@@ -53,8 +62,14 @@ const OFFER_TYPE_OPTIONS: {
 ];
 
 export const MerchantRegisterPage: React.FC = () => {
-  const { firebaseUser, profile, merchantStore, platformSettings, refreshMerchantStore, signInWithGoogle } =
-    useAuth();
+  const {
+    firebaseUser,
+    profile,
+    merchantStore,
+    platformSettings,
+    refreshMerchantStore,
+    signInWithGoogle,
+  } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [quickSigningIn, setQuickSigningIn] = useState(false);
@@ -90,10 +105,77 @@ export const MerchantRegisterPage: React.FC = () => {
   const [deliveryFee, setDeliveryFee] = useState('150');
   const [deliveryAreas, setDeliveryAreas] = useState('');
   const [estimatedDeliveryTime, setEstimatedDeliveryTime] = useState('Mesmo dia ou até 24h');
-  const [planType, setPlanType] = useState<SubscriptionPlanType>('QUARTERLY');
+  const [planType, setPlanType] = useState<SubscriptionPlanType>('TRIAL');
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lastDraftFingerprintRef = useRef<string>('');
+
+  // Pre-fill profile info once loaded if user hasn't typed yet
+  useEffect(() => {
+    if (profile) {
+      setFullName((prev) => prev || profile.fullName || '');
+      setPhone((prev) => prev || profile.phone || '');
+      if (profile.province) setProvince(profile.province);
+      if (profile.city) setCity(profile.city);
+    } else if (firebaseUser?.displayName) {
+      setFullName((prev) => prev || firebaseUser.displayName || '');
+    }
+  }, [profile, firebaseUser?.displayName]);
+
+  // Debounced auto-save draft for admin visibility even if the user stops halfway
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || merchantStore) return;
+    const hasMeaningfulInput =
+      businessName.trim().length > 0 ||
+      phone.trim().length > 0 ||
+      whatsapp.trim().length > 0 ||
+      location.trim().length > 0 ||
+      description.trim().length > 0;
+    if (!hasMeaningfulInput) return;
+
+    const payload = {
+      uid: firebaseUser.uid,
+      fullName: fullName.trim() || profile?.fullName || firebaseUser.displayName || '',
+      businessName: businessName.trim(),
+      phone: phone.trim(),
+      whatsapp: whatsapp.trim() || phone.trim(),
+      email: firebaseUser.email || '',
+      province,
+      city: city.trim(),
+      location: location.trim(),
+      category,
+      storeType,
+      selectedPlan: planType,
+    };
+
+    const fingerprint = JSON.stringify(payload);
+    if (fingerprint === lastDraftFingerprintRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      lastDraftFingerprintRef.current = fingerprint;
+      void saveMerchantRegistrationDraft(payload).catch(() => {
+        // Silent fallback: draft capture must never interrupt user typing
+      });
+    }, 2000);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    firebaseUser,
+    merchantStore,
+    profile?.fullName,
+    fullName,
+    businessName,
+    phone,
+    whatsapp,
+    province,
+    city,
+    location,
+    category,
+    storeType,
+    planType,
+    description,
+  ]);
 
   const isServiceEnabled = storeType === 'SERVICES' || storeType === 'HYBRID';
   const isDigitalOnly = storeType === 'DIGITAL';
@@ -113,31 +195,82 @@ export const MerchantRegisterPage: React.FC = () => {
   const quarterlySavings = platformSettings.monthlyPrice * 3 - platformSettings.quarterlyPrice;
 
   if (merchantStore) {
+    const isPending = merchantStore.status === 'PENDING_APPROVAL';
+    const isRejected = merchantStore.status === 'REJECTED';
+    const isSuspended = merchantStore.status === 'SUSPENDED';
+
     return (
-      <div className="max-w-2xl mx-auto px-4 py-14">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-7 h-7" />
+      <div className="max-w-2xl mx-auto px-4 py-12 sm:py-16">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-7 sm:p-9 text-center shadow-xs">
+          <div
+            className={`w-14 h-14 rounded-2xl flex items-center justify-center mx-auto ${
+              isPending
+                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
+                : isRejected || isSuspended
+                  ? 'bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400'
+                  : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            {isPending ? (
+              <Clock className="w-7 h-7" />
+            ) : (
+              <CheckCircle2 className="w-7 h-7" />
+            )}
           </div>
-          <h1 className="mt-4 font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-            Já tens a loja {merchantStore.name} registada
-          </h1>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-            Cada comerciante ou prestador opera uma vitrine por assinatura activa. Acede ao teu
-            painel para gerir produtos, e-books, portfólio de serviços, pedidos e assinatura.
+
+          <p className="mt-4 text-xs font-bold uppercase tracking-wider text-orange-600 dark:text-orange-400">
+            {isPending
+              ? 'Pedido de Loja Pendente de Aprovação'
+              : `Estado da Loja: ${STORE_STATUS_LABELS[merchantStore.status]}`}
           </p>
+
+          <h1 className="mt-1.5 font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
+            {isPending
+              ? `A tua loja "${merchantStore.name}" está a aguardar aprovação`
+              : `Já tens a loja ${merchantStore.name} registada`}
+          </h1>
+
+          <p className="mt-2.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg mx-auto">
+            {isPending
+              ? 'O pedido de criação da tua loja já foi recebido e está pendente até que o administrador analise e aprove. Não precisas de criar outra loja.'
+              : isRejected
+                ? 'O pedido anterior foi recusado pela administração. Entra no teu painel para verificar a nota do administrador.'
+                : isSuspended
+                  ? 'A tua loja encontra-se temporariamente suspensa. Acede ao teu painel para regularizar o estado ou assinatura.'
+                  : 'A tua vitrine já está registada. Acede ao teu painel para gerir produtos, e-books, portfólio de serviços, pedidos e tempo de assinatura.'}
+          </p>
+
+          <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 text-left bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-4">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Estado do Pedido
+              </p>
+              <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+                {STORE_STATUS_LABELS[merchantStore.status]}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Assinatura / Acesso
+              </p>
+              <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+                {SUBSCRIPTION_STATUS_LABELS[merchantStore.subscriptionStatus]}
+              </p>
+            </div>
+          </div>
+
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link
               to="/comerciante"
-              className="px-6 py-3 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold hover:bg-[#112C52] dark:hover:bg-orange-600 transition-colors"
+              className="px-6 py-3 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold hover:bg-[#112C52] dark:hover:bg-orange-600 transition-colors"
             >
-              Ir para o Painel do Comerciante
+              Ir para o Meu Painel
             </Link>
             <Link
               to={`/loja/${merchantStore.slug}`}
-              className="px-6 py-3 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              className="px-6 py-3 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
             >
-              Ver Vitrine (/loja/{merchantStore.slug})
+              Pré-visualizar Vitrine (/loja/{merchantStore.slug})
             </Link>
           </div>
         </div>
@@ -151,35 +284,43 @@ export const MerchantRegisterPage: React.FC = () => {
       navigate('/entrar?tipo=comerciante&redirect=/abrir-loja');
       return;
     }
+    if (businessName.trim().length < 2) {
+      setError('Indica pelo menos o nome da loja, marca ou perfil de serviços.');
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
       await registerMerchantAndStore({
-        fullName: fullName || profile?.fullName || firebaseUser.displayName || 'Comerciante',
-        businessName,
+        fullName: fullName.trim() || profile?.fullName || firebaseUser.displayName || 'Comerciante',
+        businessName: businessName.trim(),
         storeSlug: previewSlug,
-        phone,
-        whatsapp: whatsapp || phone,
+        phone: phone.trim(),
+        whatsapp: whatsapp.trim() || phone.trim(),
         email: firebaseUser.email || '',
         province,
-        city,
-        location,
+        city: city.trim(),
+        location: location.trim(),
         category,
         storeType,
         serviceCategory: isServiceEnabled ? serviceCategory : '',
-        serviceRateLabel: isServiceEnabled ? serviceRateLabel : '',
-        serviceExperience: isServiceEnabled ? serviceExperience : '',
-        description,
-        openingHours,
+        serviceRateLabel: isServiceEnabled ? serviceRateLabel.trim() : '',
+        serviceExperience: isServiceEnabled ? serviceExperience.trim() : '',
+        description: description.trim(),
+        openingHours: openingHours.trim(),
         pickupEnabled: isDigitalOnly ? false : pickupEnabled,
         localDeliveryEnabled: isDigitalOnly ? false : localDeliveryEnabled,
         deliveryFee: isDigitalOnly ? 0 : Number(deliveryFee || 0),
-        deliveryAreas: isDigitalOnly ? 'Entrega digital em todo Moçambique' : deliveryAreas || city,
-        estimatedDeliveryTime: isDigitalOnly ? 'Envio digital imediato' : estimatedDeliveryTime,
+        deliveryAreas: isDigitalOnly
+          ? 'Entrega digital em todo Moçambique'
+          : deliveryAreas.trim() || city.trim() || province,
+        estimatedDeliveryTime: isDigitalOnly
+          ? 'Envio digital imediato'
+          : estimatedDeliveryTime.trim(),
         planType,
       });
       await refreshMerchantStore();
-      navigate('/comerciante?tab=assinatura');
+      navigate(planType === 'TRIAL' ? '/comerciante' : '/comerciante?tab=assinatura');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao registar a loja.');
     } finally {
@@ -198,12 +339,13 @@ export const MerchantRegisterPage: React.FC = () => {
             ? 'Divulga os teus serviços e portfólio em Moçambique'
             : storeType === 'DIGITAL'
               ? 'Vende os teus e-Books e Cursos Digitais em Moçambique'
-              : 'Cria a tua loja online independente em Moçambique'}
+              : 'Cria a tua loja online ou perfil profissional em Moçambique'}
         </h1>
-        <p className="mt-2 text-sm text-slate-300 max-w-2xl">
+        <p className="mt-2 text-sm text-slate-300 max-w-2xl leading-relaxed">
           0% de comissão sobre vendas e serviços. Recebe directamente no teu M-Pesa, e-Mola ou
-          mKesh. Novas contas ficam pendentes até aprovação e verificação da assinatura pela equipa
-          MEGABAZZAR.
+          mKesh. Escolhe o <strong className="text-white">Modo Experimental</strong> (com duração
+          definida pelo administrador) ou um dos pacotes regulares — todos os pedidos ficam
+          pendentes até aprovação da administração.
         </p>
       </div>
 
@@ -213,10 +355,10 @@ export const MerchantRegisterPage: React.FC = () => {
             <StoreIcon className="w-5 h-5 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
             <div>
               <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Inicia sessão em 1 clique para criar e gerir a tua vitrine
+                Cria a tua conta ou entra em 1 clique antes de submeter a loja
               </p>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Entra com Google sem sair desta página ou usa o teu email.
+                Entra com Email ou acede directamente com o teu Gmail para ligar a loja à tua conta.
               </p>
             </div>
           </div>
@@ -265,11 +407,11 @@ export const MerchantRegisterPage: React.FC = () => {
         {/* Step 1: Activity Type */}
         <div>
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-            1. Tipo de Actividade no MEGABAZZAR
+            1. O que vais criar no MEGABAZZAR?
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Escolhe se vais vender produtos físicos, prestar serviços com portfólio de fotos, vender
-            e-books/cursos digitais ou combinar tudo.
+            Escolhe se vais abrir uma loja de produtos físicos, um perfil profissional com portfólio
+            de serviços, uma loja digital ou tudo no mesmo painel.
           </p>
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {OFFER_TYPE_OPTIONS.map((opt) => {
@@ -309,58 +451,103 @@ export const MerchantRegisterPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Step 2: Plan Selection */}
+        {/* Step 2: Plan / Experimental Mode Selection */}
         <div className="pt-6 border-t border-slate-200 dark:border-slate-800">
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-            2. Escolhe o teu Plano de Assinatura
+            2. Modalidade de Acesso (Modo Experimental ou Pacote Pago)
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Após criar a conta, serás encaminhado para enviar o comprovativo manual de pagamento.
+            Podes solicitar acesso em <strong>Modo Experimental</strong> para testar a plataforma por
+            tempo limitado definido pelo administrador, ou escolher um pacote Mensal ou Trimestral.
           </p>
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+          <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Experimental Mode */}
+            <button
+              type="button"
+              onClick={() => setPlanType('TRIAL')}
+              className={`text-left p-5 rounded-xl border-2 transition-colors flex flex-col justify-between ${
+                planType === 'TRIAL'
+                  ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/30'
+                  : 'border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-600/50'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    MODO EXPERIMENTAL
+                  </span>
+                </div>
+                <p className="mt-2 font-display text-xl font-bold text-[#0B1F3A] dark:text-slate-100">
+                  Acesso Experimental
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                  Submete o pedido da tua loja ou portfólio agora. O administrador aprova e define o
+                  período experimental disponível na plataforma.
+                </p>
+              </div>
+              <p className="mt-3 pt-2.5 border-t border-slate-200/80 dark:border-slate-700/70 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                Prazo controlado pela administração
+              </p>
+            </button>
+
+            {/* Monthly Plan */}
             <button
               type="button"
               onClick={() => setPlanType('MONTHLY')}
-              className={`text-left p-5 rounded-xl border-2 transition-colors ${
+              className={`text-left p-5 rounded-xl border-2 transition-colors flex flex-col justify-between ${
                 planType === 'MONTHLY'
                   ? 'border-[#0B1F3A] dark:border-orange-500 bg-slate-50 dark:bg-slate-800'
                   : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
               }`}
             >
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Plano Mensal
-              </p>
-              <p className="mt-1 font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 tabular-nums">
-                {formatMZN(platformSettings.monthlyPrice)}
-              </p>
-              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                Duração: {platformSettings.monthlyDurationDays} dias · 0% comissão sobre vendas
+              <div>
+                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  PLANO MENSAL
+                </p>
+                <p className="mt-2 font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 tabular-nums">
+                  {formatMZN(platformSettings.monthlyPrice)}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                  Duração de {platformSettings.monthlyDurationDays} dias com 0% de comissão sobre
+                  vendas ou serviços.
+                </p>
+              </div>
+              <p className="mt-3 pt-2.5 border-t border-slate-200/80 dark:border-slate-700/70 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Pagamento manual via M-Pesa / e-Mola / mKesh
               </p>
             </button>
 
+            {/* Quarterly Plan */}
             <button
               type="button"
               onClick={() => setPlanType('QUARTERLY')}
-              className={`text-left p-5 rounded-xl border-2 transition-colors ${
+              className={`text-left p-5 rounded-xl border-2 transition-colors flex flex-col justify-between ${
                 planType === 'QUARTERLY'
                   ? 'border-orange-500 bg-orange-50/40 dark:bg-orange-950/30'
                   : 'border-slate-200 dark:border-slate-800 hover:border-orange-300 dark:hover:border-orange-500/50'
               }`}
             >
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-bold text-orange-600 dark:text-orange-400">
-                  Plano Trimestral
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-orange-600 dark:text-orange-400">
+                    PLANO TRIMESTRAL
+                  </p>
+                  <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    Mais Económico
+                  </span>
+                </div>
+                <p className="mt-2 font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 tabular-nums">
+                  {formatMZN(platformSettings.quarterlyPrice)}
                 </p>
-                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                  Mais Económico
-                </span>
+                <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium mt-1.5 tabular-nums leading-relaxed">
+                  {platformSettings.quarterlyDurationDays} dias · Poupa{' '}
+                  {formatMZN(Math.max(0, quarterlySavings))} face a 3 mensalidades
+                </p>
               </div>
-              <p className="mt-1 font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 tabular-nums">
-                {formatMZN(platformSettings.quarterlyPrice)}
-              </p>
-              <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium mt-1 tabular-nums">
-                {platformSettings.quarterlyDurationDays} dias · Poupa{' '}
-                {formatMZN(Math.max(0, quarterlySavings))} face a 3 mensalidades
+              <p className="mt-3 pt-2.5 border-t border-slate-200/80 dark:border-slate-700/70 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Pagamento manual via M-Pesa / e-Mola / mKesh
               </p>
             </button>
           </div>
@@ -368,12 +555,18 @@ export const MerchantRegisterPage: React.FC = () => {
 
         {/* Step 3: Merchant & Store Info */}
         <div className="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-5">
-          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-            3.{' '}
-            {storeType === 'SERVICES'
-              ? 'Dados do Prestador de Serviços'
-              : 'Dados do Comerciante e da Loja'}
-          </h2>
+          <div>
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+              3.{' '}
+              {storeType === 'SERVICES'
+                ? 'Dados do Prestador e Portfólio de Serviços'
+                : 'Dados do Comerciante e da Loja'}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Apenas o nome da loja/serviço é obrigatório para submeter — se faltar algum dado,
+              podes completar depois e a administração recebe o teu pedido na mesma.
+            </p>
+          </div>
 
           {isServiceEnabled && (
             <div className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-4">
@@ -389,7 +582,7 @@ export const MerchantRegisterPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Especialidade / Profissão *
+                    Especialidade / Profissão
                   </label>
                   <select
                     value={serviceCategory}
@@ -434,11 +627,10 @@ export const MerchantRegisterPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Nome Completo do Responsável *
+                Nome Completo do Responsável
               </label>
               <input
                 type="text"
-                required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Ex.: Carlos Matusse"
@@ -457,6 +649,7 @@ export const MerchantRegisterPage: React.FC = () => {
               <input
                 type="text"
                 required
+                minLength={2}
                 value={businessName}
                 onChange={(e) => setBusinessName(e.target.value)}
                 placeholder={
@@ -472,7 +665,7 @@ export const MerchantRegisterPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Endereço Único da Vitrine (Slug) *
+                Endereço Único da Vitrine (Slug)
               </label>
               <div className="flex items-center rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden focus-within:border-[#0B1F3A] dark:focus-within:border-orange-500 bg-white dark:bg-slate-950">
                 <span className="px-3 py-2.5 bg-slate-100 dark:bg-slate-800 text-xs font-mono text-slate-500 dark:text-slate-400 border-r border-slate-200 dark:border-slate-700">
@@ -493,7 +686,7 @@ export const MerchantRegisterPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Categoria Principal *
+                Categoria Principal
               </label>
               <select
                 value={category}
@@ -510,11 +703,11 @@ export const MerchantRegisterPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Telefone de Contacto *
+                Telefone de Contacto{' '}
+                <span className="font-normal text-slate-400 dark:text-slate-500">(recomendado)</span>
               </label>
               <input
                 type="tel"
-                required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="Ex.: 84 000 0000"
@@ -524,11 +717,11 @@ export const MerchantRegisterPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Número WhatsApp *
+                Número WhatsApp{' '}
+                <span className="font-normal text-slate-400 dark:text-slate-500">(opcional)</span>
               </label>
               <input
                 type="tel"
-                required
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
                 placeholder="Ex.: 84 000 0000"
@@ -538,7 +731,7 @@ export const MerchantRegisterPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Província *
+                Província
               </label>
               <select
                 value={province}
@@ -555,11 +748,10 @@ export const MerchantRegisterPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Cidade / Distrito *
+                Cidade / Distrito
               </label>
               <input
                 type="text"
-                required
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 placeholder="Ex.: Maputo, Matola, Beira, Nampula"
@@ -570,11 +762,10 @@ export const MerchantRegisterPage: React.FC = () => {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Endereço / Bairro / Área de Actuação *
+              Endereço / Bairro / Área de Actuação
             </label>
             <input
               type="text"
-              required
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               placeholder="Ex.: Av. Eduardo Mondlane, Bairro Central"
@@ -584,11 +775,10 @@ export const MerchantRegisterPage: React.FC = () => {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              {storeType === 'SERVICES' ? 'Descrição dos Serviços Prestados *' : 'Descrição da Loja *'}
+              {storeType === 'SERVICES' ? 'Descrição dos Serviços Prestados' : 'Descrição da Loja'}
             </label>
             <textarea
               rows={3}
-              required
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={
@@ -702,18 +892,35 @@ export const MerchantRegisterPage: React.FC = () => {
           )}
         </div>
 
-        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
-            Ao registar, a tua vitrine entra em estado{' '}
-            <strong className="text-slate-700 dark:text-slate-200">Pendente de Aprovação</strong>{' '}
-            até submeteres e a administração validar o comprovativo da assinatura.
-          </p>
+        <div className="pt-5 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-2.5 max-w-md">
+            <ShieldCheck className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              {planType === 'TRIAL' ? (
+                <>
+                  Ao submeter em <strong className="text-slate-800 dark:text-slate-200">Modo Experimental</strong>,
+                  o teu pedido fica <strong className="text-slate-800 dark:text-slate-200">Pendente de Aprovação</strong> até o
+                  administrador aprovar e definir o período de acesso na plataforma.
+                </>
+              ) : (
+                <>
+                  Ao registar, a tua vitrine entra em estado{' '}
+                  <strong className="text-slate-800 dark:text-slate-200">Pendente de Aprovação</strong>{' '}
+                  até submeteres e a administração validar o comprovativo da assinatura.
+                </>
+              )}
+            </p>
+          </div>
           <button
             type="submit"
             disabled={busy}
             className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold min-h-[46px] transition-colors disabled:opacity-50 whitespace-nowrap"
           >
-            {busy ? 'A criar conta...' : 'Criar Vitrine e Seguir para Assinatura'}
+            {busy
+              ? 'A submeter pedido...'
+              : planType === 'TRIAL'
+                ? 'Enviar Pedido em Modo Experimental'
+                : 'Criar Loja e Seguir para Assinatura'}
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>

@@ -23,7 +23,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 export const LOGO_URL = '/assets/aistudio/Megabazzar_logo_png_d4a91626.png';
 
 export const Navbar: React.FC = () => {
-  const { firebaseUser, profile, isAdmin, isMerchant, notifications, unreadCount, logout } = useAuth();
+  const { firebaseUser, profile, merchantStore, isAdmin, isMerchant, notifications, unreadCount, logout } = useAuth();
   const { totalItems, setDrawerOpen } = useCart();
   const { isDark, toggleTheme } = useTheme();
   const location = useLocation();
@@ -89,14 +89,16 @@ export const Navbar: React.FC = () => {
           >
             Lojas
           </Link>
-          <Link
-            to="/abrir-loja"
-            className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-              isActive('/abrir-loja') ? 'border-orange-500 text-white' : 'border-transparent hover:text-white'
-            }`}
-          >
-            Vender
-          </Link>
+          {!merchantStore && (
+            <Link
+              to="/abrir-loja"
+              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                isActive('/abrir-loja') ? 'border-orange-500 text-white' : 'border-transparent hover:text-white'
+              }`}
+            >
+              Vender
+            </Link>
+          )}
           <Link
             to="/painel-demo"
             className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
@@ -117,7 +119,7 @@ export const Navbar: React.FC = () => {
               Administração
             </Link>
           )}
-          {!isAdmin && isMerchant && (
+          {!isAdmin && (isMerchant || Boolean(merchantStore)) && (
             <Link
               to="/comerciante"
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
@@ -126,7 +128,7 @@ export const Navbar: React.FC = () => {
                   : 'border-transparent text-orange-300 hover:text-white'
               }`}
             >
-              Minha Loja
+              {merchantStore?.status === 'PENDING_APPROVAL' ? 'Pedido Pendente' : 'Minha Loja'}
             </Link>
           )}
         </nav>
@@ -281,12 +283,16 @@ export const Navbar: React.FC = () => {
                     Conta de Cliente
                   </Link>
                   <Link
-                    to={isMerchant ? '/comerciante' : '/abrir-loja'}
+                    to={merchantStore || isMerchant ? '/comerciante' : '/abrir-loja'}
                     onClick={() => setAccountOpen(false)}
                     className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     <StoreIcon className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-                    {isMerchant ? 'Painel do Comerciante' : 'Abrir Minha Loja'}
+                    {merchantStore?.status === 'PENDING_APPROVAL'
+                      ? 'Pedido da Loja Pendente'
+                      : merchantStore || isMerchant
+                        ? 'Painel do Comerciante'
+                        : 'Abrir Minha Loja'}
                   </Link>
                   {isAdmin && (
                     <Link
@@ -369,13 +375,15 @@ export const Navbar: React.FC = () => {
           >
             Lojas em Moçambique
           </Link>
-          <Link
-            to="/abrir-loja"
-            onClick={() => setMobileOpen(false)}
-            className="block px-3 py-3 rounded-lg text-sm font-medium text-orange-300 hover:bg-white/10"
-          >
-            Abrir Loja / Registar Serviço (0% comissão)
-          </Link>
+          {!merchantStore && (
+            <Link
+              to="/abrir-loja"
+              onClick={() => setMobileOpen(false)}
+              className="block px-3 py-3 rounded-lg text-sm font-medium text-orange-300 hover:bg-white/10"
+            >
+              Abrir Loja / Registar Serviço (0% comissão)
+            </Link>
+          )}
           <Link
             to="/painel-demo"
             onClick={() => setMobileOpen(false)}
@@ -400,13 +408,15 @@ export const Navbar: React.FC = () => {
                 >
                   Minha Conta e Pedidos
                 </Link>
-                {isMerchant && (
+                {(isMerchant || Boolean(merchantStore)) && (
                   <Link
                     to="/comerciante"
                     onClick={() => setMobileOpen(false)}
                     className="block px-3 py-3 rounded-lg text-sm font-semibold text-orange-300 hover:bg-white/10"
                   >
-                    Painel do Comerciante
+                    {merchantStore?.status === 'PENDING_APPROVAL'
+                      ? 'Pedido da Loja Pendente · Meu Painel'
+                      : 'Painel do Comerciante'}
                   </Link>
                 )}
                 {isAdmin && (

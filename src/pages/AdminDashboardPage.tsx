@@ -13,6 +13,7 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   Copy,
   CreditCard,
   Download,
@@ -26,9 +27,11 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   Store as StoreIcon,
   Tag,
   Trash2,
+  Users,
   X,
   XCircle,
 } from 'lucide-react';
@@ -45,6 +48,7 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
+  adminApproveStoreWithTimeLimit,
   adminApproveSubscriptionSubmission,
   adminExtendSubscriptionManually,
   adminUpdateStoreStatus,
@@ -55,8 +59,10 @@ import {
   DELIVERY_STATUS_LABELS,
   STORE_STATUS_LABELS,
   SUBMISSION_STATUS_LABELS,
+  SUBSCRIPTION_PLAN_LABELS,
   SUBSCRIPTION_STATUS_LABELS,
   type AuditLog,
+  type MerchantProfile,
   type Order,
   type Product,
   type PromotionBanner,
@@ -99,6 +105,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   // Core Admin Collections
   const [users, setUsers] = useState<UserProfile[]>([]);
+  const [merchantProfiles, setMerchantProfiles] = useState<MerchantProfile[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -118,10 +125,16 @@ export const AdminDashboardPage: React.FC = () => {
   const [zoomedScreenshot, setZoomedScreenshot] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Manual extension state
+  // Manual extension & Experimental time-limit control state
   const [extendStoreSlug, setExtendStoreSlug] = useState<string | null>(null);
   const [extendDays, setExtendDays] = useState('30');
   const [extendReason, setExtendReason] = useState('');
+  const [pendingDaysMap, setPendingDaysMap] = useState<Record<string, string>>({});
+  const [limitTargetStore, setLimitTargetStore] = useState<Store | null>(null);
+  const [limitDays, setLimitDays] = useState(String(platformSettings.trialDurationDays ?? 14));
+  const [limitPlanType, setLimitPlanType] = useState<SubscriptionPlanType>('TRIAL');
+  const [limitReason, setLimitReason] = useState('');
+  const [processingStoreAction, setProcessingStoreAction] = useState(false);
 
   // Financial Filters
   const [finMerchant, setFinMerchant] = useState('ALL');
@@ -135,6 +148,9 @@ export const AdminDashboardPage: React.FC = () => {
   const [promoCtaLink, setPromoCtaLink] = useState('/lojas');
 
   // Settings Form
+  const [cfgTrialDays, setCfgTrialDays] = useState(
+    String(platformSettings.trialDurationDays ?? 14)
+  );
   const [cfgMonthlyPrice, setCfgMonthlyPrice] = useState(String(platformSettings.monthlyPrice));
   const [cfgMonthlyDays, setCfgMonthlyDays] = useState(
     String(platformSettings.monthlyDurationDays)
@@ -149,6 +165,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [cfgContact2, setCfgContact2] = useState(platformSettings.officialContact2);
 
   useEffect(() => {
+    setCfgTrialDays(String(platformSettings.trialDurationDays ?? 14));
     setCfgMonthlyPrice(String(platformSettings.monthlyPrice));
     setCfgMonthlyDays(String(platformSettings.monthlyDurationDays));
     setCfgQuarterlyPrice(String(platformSettings.quarterlyPrice));
@@ -171,6 +188,7 @@ export const AdminDashboardPage: React.FC = () => {
     try {
       const [
         usersSnap,
+        merchantProfilesSnap,
         storesSnap,
         productsSnap,
         ordersSnap,
@@ -181,6 +199,7 @@ export const AdminDashboardPage: React.FC = () => {
         logsSnap,
       ] = await Promise.all([
         getDocs(collection(db, 'users')),
+        getDocs(collection(db, 'merchant_profiles')),
         getDocs(collection(db, 'stores')),
         getDocs(collection(db, 'products')),
         getDocs(collection(db, 'orders')),
@@ -191,7 +210,16 @@ export const AdminDashboardPage: React.FC = () => {
         getDocs(collection(db, 'audit_logs')),
       ]);
 
-      setUsers(usersSnap.docs.map((d) => d.data() as UserProfile));
+      setUsers(
+        usersSnap.docs
+          .map((d) => d.data() as UserProfile)
+          .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))
+      );
+      setMerchantProfiles(
+        merchantProfilesSnap.docs
+          .map((d) => d.data() as MerchantProfile)
+          .sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0))
+      );
       setStores(storesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) })));
       setProducts(
         productsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
@@ -256,6 +284,40 @@ export const AdminDashboardPage: React.FC = () => {
     () => submissions.find((s) => s.id === selectedSubId) || filteredSubmissions[0] || null,
     [submissions, selectedSubId, filteredSubmissions]
   );
+
+  const pendingStoresList = useMemo(
+    () => stores.filter((s) => s.status === 'PENDING_APPROVAL'),
+    [stores]
+  );
+
+  const incompleteAttemptsList = useMemo(
+    () => merchantProfiles.filter((mp) => mp.status === 'DRAFT' || mp.status === 'PENDING'),
+    [merchantProfiles]
+  );
+
+  const usersByUid = useMemo(() => {
+    const map = new Map<string, UserProfile>();
+    users.forEach((u) => map.set(u.uid, u));
+    return map;
+  }, [users]);
+
+  const subsByStore = useMemo(() => {
+    const map = new Map<string, SubscriptionRecord>();
+    subscriptions.forEach((s) => map.set(s.storeId, s));
+    return map;
+  }, [subscriptions]);
+
+  const profilesByUid = useMemo(() => {
+    const map = new Map<string, MerchantProfile>();
+    merchantProfiles.forEach((mp) => map.set(mp.ownerId, mp));
+    return map;
+  }, [merchantProfiles]);
+
+  const storesByOwner = useMemo(() => {
+    const map = new Map<string, Store>();
+    stores.forEach((s) => map.set(s.ownerId, s));
+    return map;
+  }, [stores]);
 
   const overviewStats = useMemo(() => {
     const totalCustomers = users.filter((u) => u.role === 'CUSTOMER').length;
@@ -400,6 +462,7 @@ export const AdminDashboardPage: React.FC = () => {
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     await savePlatformSettings({
+      trialDurationDays: Math.max(1, Math.min(365, Number(cfgTrialDays) || 14)),
       monthlyPrice: Number(cfgMonthlyPrice),
       monthlyDurationDays: Number(cfgMonthlyDays),
       quarterlyPrice: Number(cfgQuarterlyPrice),
@@ -411,7 +474,36 @@ export const AdminDashboardPage: React.FC = () => {
     });
     await refreshSettings();
     await loadAllAdminData();
-    showToast('Preços, durações e contactos oficiais actualizados com sucesso.');
+    showToast('Preços, durações, Modo Experimental e contactos oficiais actualizados com sucesso.');
+  };
+
+  const handleApplyTimeLimit = async (
+    store: Store,
+    daysValue: number,
+    planType: SubscriptionPlanType,
+    reason?: string
+  ) => {
+    setProcessingStoreAction(true);
+    try {
+      const exp = await adminApproveStoreWithTimeLimit({
+        store,
+        durationDays: daysValue,
+        planType,
+        reason,
+      });
+      await loadAllAdminData();
+      setLimitTargetStore(null);
+      setLimitReason('');
+      showToast(
+        daysValue === 0
+          ? `Acesso de ${store.name} encerrado imediatamente.`
+          : `Loja ${store.name} aprovada em ${SUBSCRIPTION_PLAN_LABELS[planType]} por ${daysValue} dias (até ${formatDateMZ(exp)}).`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao actualizar prazo da loja.');
+    } finally {
+      setProcessingStoreAction(false);
+    }
   };
 
   const adminNav: {
@@ -461,6 +553,39 @@ export const AdminDashboardPage: React.FC = () => {
           <button type="button" onClick={() => setToast(null)}>
             <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {(pendingStoresList.length > 0 ||
+        incompleteAttemptsList.length > 0 ||
+        overviewStats.pendingProofs > 0) && (
+        <div className="mt-5 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-4 text-xs">
+            <button
+              type="button"
+              onClick={() => switchTab('lojas')}
+              className="font-semibold text-orange-600 dark:text-orange-400 hover:underline tabular-nums"
+            >
+              {pendingStoresList.length} pedido(s) de loja pendente(s)
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTab('lojas')}
+              className="font-semibold text-[#0B1F3A] dark:text-sky-300 hover:underline tabular-nums"
+            >
+              {incompleteAttemptsList.length} tentativa(s) ou rascunho(s) registado(s)
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTab('verificacao')}
+              className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline tabular-nums"
+            >
+              {overviewStats.pendingProofs} comprovativo(s) por verificar
+            </button>
+          </div>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            Total de contas: {users.length}
+          </span>
         </div>
       )}
 
@@ -667,9 +792,8 @@ export const AdminDashboardPage: React.FC = () => {
                             {formatMZN(selectedSubmission.amountPaid)}
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {selectedSubmission.planType === 'QUARTERLY'
-                              ? `Trimestral (${selectedSubmission.durationDays} dias)`
-                              : `Mensal (${selectedSubmission.durationDays} dias)`}
+                            {SUBSCRIPTION_PLAN_LABELS[selectedSubmission.planType]} (
+                            {selectedSubmission.durationDays} dias)
                           </p>
                         </div>
                       </div>
@@ -865,10 +989,10 @@ export const AdminDashboardPage: React.FC = () => {
                       exportReportPDF(
                         'Relatório de Assinaturas',
                         `${subscriptions.length} registos`,
-                        ['Loja', 'Plano', 'Estado', 'Início', 'Expiração', 'Recibo'],
+                        ['Loja', 'Modalidade', 'Estado', 'Início', 'Expiração', 'Recibo'],
                         subscriptions.map((s) => [
                           s.storeName,
-                          s.planType === 'QUARTERLY' ? 'Trimestral (90d)' : 'Mensal (30d)',
+                          SUBSCRIPTION_PLAN_LABELS[s.planType],
                           SUBSCRIPTION_STATUS_LABELS[s.status],
                           formatDateMZ(s.startDate),
                           formatDateMZ(s.expirationDate),
@@ -915,7 +1039,7 @@ export const AdminDashboardPage: React.FC = () => {
                               <p className="text-xs font-mono text-slate-400 dark:text-slate-500">/loja/{sub.storeId}</p>
                             </td>
                             <td className="py-3 px-4 text-xs">
-                              {sub.planType === 'QUARTERLY' ? 'Trimestral (90d)' : 'Mensal (30d)'}
+                              {SUBSCRIPTION_PLAN_LABELS[sub.planType]}
                             </td>
                             <td className="py-3 px-4 text-xs font-bold">
                               <span
@@ -936,15 +1060,35 @@ export const AdminDashboardPage: React.FC = () => {
                             <td className="py-3 px-4 font-mono text-xs tabular-nums">
                               {daysLeft !== null ? `${daysLeft}d` : '—'}
                             </td>
-                            <td className="py-3 px-4 text-right">
+                            <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                               {matchingStore && (
-                                <button
-                                  type="button"
-                                  onClick={() => setExtendStoreSlug(matchingStore.slug)}
-                                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-[#0B1F3A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                >
-                                  Estender Manualmente
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setLimitTargetStore(matchingStore);
+                                      setLimitPlanType(sub.planType);
+                                      setLimitDays(
+                                        String(
+                                          daysLeft !== null && daysLeft > 0
+                                            ? daysLeft
+                                            : platformSettings.trialDurationDays ?? 14
+                                        )
+                                      );
+                                      switchTab('lojas');
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg border border-emerald-500/60 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                                  >
+                                    Limitar Tempo
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setExtendStoreSlug(matchingStore.slug)}
+                                    className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-[#0B1F3A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  >
+                                    Estender
+                                  </button>
+                                </>
                               )}
                             </td>
                           </tr>
@@ -1084,121 +1228,493 @@ export const AdminDashboardPage: React.FC = () => {
           )}
 
           {/* ================================================================= */}
-          {/* TAB 4: MERCHANTS & STORES                                         */}
+          {/* TAB 4: MERCHANTS, PENDING APPROVALS, EXPERIMENTAL LIMITS & USERS  */}
           {/* ================================================================= */}
           {tab === 'lojas' && (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-auto">
-              <div className="p-5 border-b border-slate-200 dark:border-slate-800">
-                <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
-                  Gestão de Comerciantes e Lojas ({stores.length})
-                </h2>
+            <div className="space-y-6">
+              {/* 1. Pending Store Approvals & Experimental Requests */}
+              <div className="bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-500/40 rounded-2xl p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-orange-600 dark:text-orange-400">
+                      Fila de Aprovação & Modo Experimental
+                    </p>
+                    <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
+                      Pedidos de Lojas Pendentes ({pendingStoresList.length})
+                    </h2>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                      Podes aprovar qualquer pedido — mesmo que falte algum dado — e definir
+                      exactamente quantos dias de acesso ficam activos (Modo Experimental ou
+                      regular).
+                    </p>
+                  </div>
+                </div>
+
+                {pendingStoresList.length === 0 ? (
+                  <p className="text-sm text-slate-500 dark:text-slate-400 py-4">
+                    Nenhum pedido de loja pendente neste momento.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {pendingStoresList.map((st) => {
+                      const subRec = subsByStore.get(st.slug);
+                      const mp = profilesByUid.get(st.ownerId);
+                      const ownerUser = usersByUid.get(st.ownerId);
+                      const chosenPlan: SubscriptionPlanType =
+                        subRec?.planType || mp?.selectedPlan || 'TRIAL';
+                      const defaultDays =
+                        chosenPlan === 'QUARTERLY'
+                          ? String(platformSettings.quarterlyDurationDays)
+                          : chosenPlan === 'MONTHLY'
+                            ? String(platformSettings.monthlyDurationDays)
+                            : String(platformSettings.trialDurationDays ?? 14);
+                      const daysValue = pendingDaysMap[st.slug] ?? defaultDays;
+
+                      return (
+                        <div
+                          key={st.slug}
+                          className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Link
+                                to={`/loja/${st.slug}`}
+                                className="font-display text-base font-bold text-[#0B1F3A] dark:text-slate-100 hover:text-orange-600 dark:hover:text-orange-400"
+                              >
+                                {st.name}
+                              </Link>
+                              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                                · {SUBSCRIPTION_PLAN_LABELS[chosenPlan]}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                              Responsável: <strong>{mp?.fullName || ownerUser?.fullName || '—'}</strong> ·
+                              Email: <span className="font-mono">{ownerUser?.email || mp?.email || '—'}</span> ·
+                              Tel/WhatsApp: <span className="font-mono">{st.whatsapp || st.contactPhone || ownerUser?.phone || 'Não informado'}</span>
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              Província: {st.province} {st.location ? `· ${st.location}` : ''} · /loja/{st.slug}
+                            </p>
+                            {mp?.missingFields && mp.missingFields.length > 0 && (
+                              <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                                Dados em falta no envio: {mp.missingFields.join(', ')} (podes aprovar assim mesmo)
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1">
+                              {[7, 14, 30, 60].map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() =>
+                                    setPendingDaysMap((prev) => ({
+                                      ...prev,
+                                      [st.slug]: String(preset),
+                                    }))
+                                  }
+                                  className={`px-2 py-1 rounded text-xs font-mono font-semibold border transition-colors ${
+                                    daysValue === String(preset)
+                                      ? 'bg-[#0B1F3A] dark:bg-orange-500 text-white border-transparent'
+                                      : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900'
+                                  }`}
+                                >
+                                  {preset}d
+                                </button>
+                              ))}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                min="0"
+                                max="365"
+                                value={daysValue}
+                                onChange={(e) =>
+                                  setPendingDaysMap((prev) => ({
+                                    ...prev,
+                                    [st.slug]: e.target.value,
+                                  }))
+                                }
+                                aria-label={`Dias de validade para ${st.name}`}
+                                className="w-16 px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-xs font-mono tabular-nums"
+                              />
+                              <span className="text-xs text-slate-500 dark:text-slate-400">dias</span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={processingStoreAction}
+                              onClick={() =>
+                                void handleApplyTimeLimit(
+                                  st,
+                                  Number(daysValue || 14),
+                                  chosenPlan,
+                                  `Aprovação administrativa (${SUBSCRIPTION_PLAN_LABELS[chosenPlan]})`
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Aprovar & Activar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={processingStoreAction}
+                              onClick={async () => {
+                                await adminUpdateStoreStatus({ store: st, status: 'REJECTED' });
+                                await loadAllAdminData();
+                                showToast(`Pedido da loja ${st.name} marcado como rejeitado.`);
+                              }}
+                              className="px-3 py-2 rounded-lg border border-red-300 dark:border-red-700/70 text-red-700 dark:text-red-400 text-xs font-semibold"
+                            >
+                              Rejeitar
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                    <th className="py-3 px-4 font-semibold">Loja</th>
-                    <th className="py-3 px-4 font-semibold">Província</th>
-                    <th className="py-3 px-4 font-semibold">Estado Loja</th>
-                    <th className="py-3 px-4 font-semibold">Assinatura</th>
-                    <th className="py-3 px-4 font-semibold text-right">Acções</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm text-slate-700 dark:text-slate-300">
-                  {stores.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-10 text-center text-slate-500 dark:text-slate-400">
-                        Nenhuma loja registada até ao momento.
-                      </td>
+
+              {/* Time Limit Adjustment Editor */}
+              {limitTargetStore && (
+                <div className="bg-white dark:bg-slate-900 border-2 border-emerald-500/70 rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                        <Clock className="w-4 h-4" />
+                        Definir ou Limitar Tempo de Acesso
+                      </p>
+                      <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+                        {limitTargetStore.name} (/loja/{limitTargetStore.slug})
+                      </h3>
+                    </div>
+                    <button type="button" onClick={() => setLimitTargetStore(null)}>
+                      <X className="w-5 h-5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Modalidade
+                      </label>
+                      <select
+                        value={limitPlanType}
+                        onChange={(e) => setLimitPlanType(e.target.value as SubscriptionPlanType)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                      >
+                        <option value="TRIAL">Modo Experimental</option>
+                        <option value="MONTHLY">Plano Mensal</option>
+                        <option value="QUARTERLY">Plano Trimestral</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Dias activos a partir de hoje (0 = encerrar já)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="365"
+                        value={limitDays}
+                        onChange={(e) => setLimitDays(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Motivo / Nota
+                      </label>
+                      <input
+                        type="text"
+                        value={limitReason}
+                        onChange={(e) => setLimitReason(e.target.value)}
+                        placeholder="Ex.: Ajuste de tempo experimental"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[0, 3, 7, 14, 30, 90].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setLimitDays(String(d))}
+                          className={`px-2.5 py-1 rounded-lg border text-xs font-mono font-semibold ${
+                            limitDays === String(d)
+                              ? 'bg-[#0B1F3A] dark:bg-orange-500 text-white border-transparent'
+                              : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {d === 0 ? 'Encerrar (0d)' : `${d} dias`}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={processingStoreAction}
+                      onClick={() =>
+                        void handleApplyTimeLimit(
+                          limitTargetStore,
+                          Number(limitDays || 0),
+                          limitPlanType,
+                          limitReason || 'Limite de acesso definido pelo administrador'
+                        )
+                      }
+                      className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      Aplicar Tempo Agora
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 2. All Stores Directory & Controls */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-auto">
+                <div className="p-5 border-b border-slate-200 dark:border-slate-800">
+                  <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
+                    Todas as Lojas e Perfis ({stores.length})
+                  </h2>
+                </div>
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                      <th className="py-3 px-4 font-semibold">Loja</th>
+                      <th className="py-3 px-4 font-semibold">Província</th>
+                      <th className="py-3 px-4 font-semibold">Estado Loja</th>
+                      <th className="py-3 px-4 font-semibold">Modalidade / Validade</th>
+                      <th className="py-3 px-4 font-semibold text-right">Acções</th>
                     </tr>
-                  ) : (
-                    stores.map((st) => (
-                      <tr key={st.slug} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
-                        <td className="py-3 px-4">
-                          <Link
-                            to={`/loja/${st.slug}`}
-                            className="font-semibold text-[#0B1F3A] dark:text-slate-100 hover:text-orange-600 dark:hover:text-orange-400"
-                          >
-                            {st.name}
-                          </Link>
-                          <p className="text-xs font-mono text-slate-400 dark:text-slate-500">
-                            /loja/{st.slug} · {st.whatsapp}
-                          </p>
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400">{st.province}</td>
-                        <td className="py-3 px-4 text-xs font-bold">
-                          {STORE_STATUS_LABELS[st.status]}
-                        </td>
-                        <td className="py-3 px-4 text-xs">
-                          {SUBSCRIPTION_STATUS_LABELS[st.subscriptionStatus]}
-                        </td>
-                        <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                          {st.status !== 'APPROVED' && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await adminUpdateStoreStatus({ store: st, status: 'APPROVED' });
-                                await loadAllAdminData();
-                                showToast(`Loja ${st.name} aprovada.`);
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
-                            >
-                              Aprovar
-                            </button>
-                          )}
-                          {st.status !== 'SUSPENDED' ? (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await adminUpdateStoreStatus({ store: st, status: 'SUSPENDED' });
-                                await loadAllAdminData();
-                                showToast(`Loja ${st.name} suspensa.`);
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg border border-red-300 dark:border-red-700/70 text-red-700 dark:text-red-400 text-xs font-semibold"
-                            >
-                              Suspender
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await adminUpdateStoreStatus({ store: st, status: 'APPROVED' });
-                                await loadAllAdminData();
-                                showToast(`Loja ${st.name} reactivada.`);
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 text-white text-xs font-semibold"
-                            >
-                              Reactivar
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await adminUpdateStoreStatus({
-                                store: st,
-                                status: st.status,
-                                featured: !st.featured,
-                              });
-                              await loadAllAdminData();
-                              showToast(
-                                !st.featured
-                                  ? `${st.name} destacada na página inicial.`
-                                  : `${st.name} removida dos destaques.`
-                              );
-                            }}
-                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold ${
-                              st.featured
-                                ? 'border-orange-500 bg-orange-50 dark:bg-orange-500/15 text-orange-700 dark:text-orange-400'
-                                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                            }`}
-                          >
-                            {st.featured ? 'Em Destaque' : 'Destacar'}
-                          </button>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm text-slate-700 dark:text-slate-300">
+                    {stores.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-10 text-center text-slate-500 dark:text-slate-400">
+                          Nenhuma loja registada até ao momento.
                         </td>
                       </tr>
-                    ))
+                    ) : (
+                      stores.map((st) => {
+                        const subRec = subsByStore.get(st.slug);
+                        const daysLeft = getDaysRemaining(
+                          subRec?.expirationDate || st.subscriptionExpiresAt
+                        );
+                        return (
+                          <tr key={st.slug} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                            <td className="py-3 px-4">
+                              <Link
+                                to={`/loja/${st.slug}`}
+                                className="font-semibold text-[#0B1F3A] dark:text-slate-100 hover:text-orange-600 dark:hover:text-orange-400"
+                              >
+                                {st.name}
+                              </Link>
+                              <p className="text-xs font-mono text-slate-400 dark:text-slate-500">
+                                /loja/{st.slug} · {st.whatsapp || st.contactPhone || 'Sem telefone'}
+                              </p>
+                            </td>
+                            <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400">
+                              {st.province}
+                            </td>
+                            <td className="py-3 px-4 text-xs font-bold">
+                              {STORE_STATUS_LABELS[st.status]}
+                            </td>
+                            <td className="py-3 px-4 text-xs">
+                              <p className="font-semibold text-slate-800 dark:text-slate-200">
+                                {subRec ? SUBSCRIPTION_PLAN_LABELS[subRec.planType] : '—'} ·{' '}
+                                {SUBSCRIPTION_STATUS_LABELS[st.subscriptionStatus]}
+                              </p>
+                              <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                {daysLeft !== null
+                                  ? daysLeft > 0
+                                    ? `${daysLeft}d restantes`
+                                    : 'Expirado'
+                                  : 'Sem prazo definido'}
+                              </p>
+                            </td>
+                            <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLimitTargetStore(st);
+                                  setLimitPlanType(subRec?.planType || 'TRIAL');
+                                  setLimitDays(
+                                    String(
+                                      daysLeft !== null && daysLeft > 0
+                                        ? daysLeft
+                                        : platformSettings.trialDurationDays ?? 14
+                                    )
+                                  );
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg border border-emerald-500/60 text-emerald-700 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                              >
+                                Limitar Tempo
+                              </button>
+                              {st.status !== 'APPROVED' && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await adminUpdateStoreStatus({ store: st, status: 'APPROVED' });
+                                    await loadAllAdminData();
+                                    showToast(`Loja ${st.name} aprovada.`);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+                                >
+                                  Aprovar
+                                </button>
+                              )}
+                              {st.status !== 'SUSPENDED' ? (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await adminUpdateStoreStatus({ store: st, status: 'SUSPENDED' });
+                                    await loadAllAdminData();
+                                    showToast(`Loja ${st.name} suspensa.`);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg border border-red-300 dark:border-red-700/70 text-red-700 dark:text-red-400 text-xs font-semibold"
+                                >
+                                  Suspender
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await adminUpdateStoreStatus({ store: st, status: 'APPROVED' });
+                                    await loadAllAdminData();
+                                    showToast(`Loja ${st.name} reactivada.`);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 text-white text-xs font-semibold"
+                                >
+                                  Reactivar
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await adminUpdateStoreStatus({
+                                    store: st,
+                                    status: st.status,
+                                    featured: !st.featured,
+                                  });
+                                  await loadAllAdminData();
+                                  showToast(
+                                    !st.featured
+                                      ? `${st.name} destacada na página inicial.`
+                                      : `${st.name} removida dos destaques.`
+                                  );
+                                }}
+                                className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold ${
+                                  st.featured
+                                    ? 'border-orange-500 bg-orange-50 dark:bg-orange-500/15 text-orange-700 dark:text-orange-400'
+                                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {st.featured ? 'Em Destaque' : 'Destacar'}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* 3. Incomplete Attempts / Drafts & All Registered User Accounts */}
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                {/* Incomplete Registration Attempts */}
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-orange-500" />
+                        Tentativas Incompletas & Rascunhos ({incompleteAttemptsList.length})
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Utilizadores que iniciaram o registo da loja/portfólio mas não terminaram
+                        ou deixaram campos em falta.
+                      </p>
+                    </div>
+                  </div>
+
+                  {incompleteAttemptsList.length === 0 ? (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
+                      Nenhuma tentativa incompleta registada ainda.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-80 overflow-y-auto">
+                      {incompleteAttemptsList.map((mp) => (
+                        <div key={mp.ownerId} className="py-3 text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-bold text-slate-900 dark:text-slate-100">
+                              {mp.businessName || '(Nome da loja não preenchido)'}
+                            </p>
+                            <span className="font-semibold text-orange-600 dark:text-orange-400">
+                              {mp.status === 'DRAFT' ? 'Rascunho Incompleto' : 'Pendente'}
+                            </span>
+                          </div>
+                          <p className="text-slate-600 dark:text-slate-300">
+                            {mp.fullName || 'Sem nome'} · <span className="font-mono">{mp.email || '—'}</span> ·
+                            Tel: <span className="font-mono">{mp.phone || '—'}</span>
+                          </p>
+                          <p className="text-slate-500 dark:text-slate-400">
+                            {mp.selectedPlan ? SUBSCRIPTION_PLAN_LABELS[mp.selectedPlan] : 'Modalidade por definir'}
+                            {mp.missingFields && mp.missingFields.length > 0
+                              ? ` · Em falta: ${mp.missingFields.join(', ')}`
+                              : ''}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
                   )}
-                </tbody>
-              </table>
+                </div>
+
+                {/* All Created Accounts */}
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
+                  <div>
+                    <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <Users className="w-4 h-4 text-[#0B1F3A] dark:text-sky-400" />
+                      Todas as Contas Criadas ({users.length})
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Dados de todos os clientes e comerciantes que criaram conta na plataforma.
+                    </p>
+                  </div>
+
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-80 overflow-y-auto">
+                    {users.map((u) => {
+                      const userStore = storesByOwner.get(u.uid);
+                      return (
+                        <div key={u.uid} className="py-2.5 flex items-start justify-between gap-3 text-xs">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {u.fullName || 'Utilizador sem nome'}
+                            </p>
+                            <p className="font-mono text-slate-500 dark:text-slate-400 truncate">
+                              {u.email}
+                            </p>
+                            <p className="text-slate-500 dark:text-slate-400">
+                              Tel: <span className="font-mono">{u.phone || '—'}</span> ·{' '}
+                              {u.role === 'SUPER_ADMIN'
+                                ? 'Administrador'
+                                : u.role === 'MERCHANT'
+                                  ? 'Comerciante'
+                                  : 'Cliente'}
+                              {userStore ? ` · /loja/${userStore.slug}` : ''}
+                            </p>
+                          </div>
+                          <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
+                            {formatDateMZ(u.createdAt)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -1473,6 +1989,21 @@ export const AdminDashboardPage: React.FC = () => {
                 </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Duração Padrão Modo Experimental (dias)
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="1"
+                      max="365"
+                      value={cfgTrialDays}
+                      onChange={(e) => setCfgTrialDays(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+                    />
+                  </div>
+                  <div className="hidden sm:block" />
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Preço Plano Mensal (MT)

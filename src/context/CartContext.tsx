@@ -3,10 +3,13 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   onSnapshot,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -108,21 +111,32 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ) {
               continue;
             }
+            const itemRef = doc(db, 'carts', firebaseUser.uid, 'cart_items', g.id);
+            const existingSnap = await getDoc(itemRef);
             validCount++;
-            batch.set(doc(db, 'carts', firebaseUser.uid, 'cart_items', g.id), {
-              userId: firebaseUser.uid,
-              productId: g.productId,
-              storeId: g.storeId,
-              storeSlug: (g.storeSlug || g.storeId).slice(0, 64),
-              storeName: g.storeName.slice(0, 100),
-              merchantOwnerId: g.merchantOwnerId,
-              productName: g.productName.slice(0, 160),
-              unitPrice: g.unitPrice,
-              quantity: Math.min(500, Math.max(1, g.quantity)),
-              variation: (g.variation || '').slice(0, 80),
-              imageUrl: (g.imageUrl || '').slice(0, 300000),
-              addedAt: serverTimestamp(),
-            });
+            if (existingSnap.exists()) {
+              const prevQty = Number(existingSnap.data()?.quantity || 0);
+              batch.update(itemRef, {
+                quantity: Math.min(500, Math.max(1, prevQty + g.quantity)),
+                unitPrice: g.unitPrice,
+                variation: (g.variation || '').slice(0, 80),
+              });
+            } else {
+              batch.set(itemRef, {
+                userId: firebaseUser.uid,
+                productId: g.productId,
+                storeId: g.storeId,
+                storeSlug: (g.storeSlug || g.storeId).slice(0, 64),
+                storeName: g.storeName.slice(0, 100),
+                merchantOwnerId: g.merchantOwnerId,
+                productName: g.productName.slice(0, 160),
+                unitPrice: g.unitPrice,
+                quantity: Math.min(500, Math.max(1, g.quantity)),
+                variation: (g.variation || '').slice(0, 80),
+                imageUrl: (g.imageUrl || '').slice(0, 300000),
+                addedAt: serverTimestamp(),
+              });
+            }
           }
           if (validCount > 0) {
             await batch.commit();
@@ -137,8 +151,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const itemsPath = `carts/${firebaseUser.uid}/cart_items`;
-    const unsub = onSnapshot(
+    const itemsQuery = query(
       collection(db, 'carts', firebaseUser.uid, 'cart_items'),
+      where('userId', '==', firebaseUser.uid)
+    );
+    const unsub = onSnapshot(
+      itemsQuery,
       (snap) => {
         const list: CartItem[] = snap.docs.map((d) => ({
           id: d.id,

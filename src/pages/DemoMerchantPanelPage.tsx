@@ -43,6 +43,7 @@ import {
 } from '../types/megabazzar';
 import { formatDateMZ, formatMZN, getDaysRemaining } from '../utils/format';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 
 const DEMO_ORDER_PAYMENT_LABELS: Record<OrderPaymentStatus, string> = {
   PENDING: 'Aguardando Pagamento',
@@ -63,6 +64,7 @@ const NEXT_DELIVERY_STEPS: DeliveryStatus[] = [
 
 export const DemoMerchantPanelPage: React.FC = () => {
   const { theme } = useTheme();
+  const { merchantStore } = useAuth();
   const isDark = theme === 'dark';
   const [tab, setTab] = useState<DemoTab>('overview');
   const [products, setProducts] = useState<DemoProduct[]>(INCLUCOMERCE_PRODUCTS);
@@ -204,10 +206,14 @@ export const DemoMerchantPanelPage: React.FC = () => {
               <ExternalLink className="w-3.5 h-3.5" />
             </Link>
             <Link
-              to="/abrir-loja"
+              to={merchantStore ? '/comerciante' : '/abrir-loja'}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold whitespace-nowrap transition-colors"
             >
-              Criar Minha Loja Real
+              {merchantStore?.status === 'PENDING_APPROVAL'
+                ? 'Pedido da Loja Pendente'
+                : merchantStore
+                  ? 'Ir para o Meu Painel'
+                  : 'Criar Minha Loja Real'}
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
@@ -274,10 +280,14 @@ export const DemoMerchantPanelPage: React.FC = () => {
                 produto para ver como funciona o teu futuro painel.
               </p>
               <Link
-                to="/abrir-loja"
+                to={merchantStore ? '/comerciante' : '/abrir-loja'}
                 className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition-colors"
               >
-                Abrir Loja no MEGABAZZAR
+                {merchantStore?.status === 'PENDING_APPROVAL'
+                  ? 'Ver Estado Pendente'
+                  : merchantStore
+                    ? 'Painel da Minha Loja'
+                    : 'Abrir Loja no MEGABAZZAR'}
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
@@ -862,10 +872,14 @@ export const DemoMerchantPanelPage: React.FC = () => {
 
                 <div className="pt-2 flex flex-wrap items-center gap-3">
                   <Link
-                    to="/abrir-loja"
+                    to={merchantStore ? '/comerciante' : '/abrir-loja'}
                     className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors"
                   >
-                    Abrir a Minha Loja Real Agora
+                    {merchantStore?.status === 'PENDING_APPROVAL'
+                      ? 'Acompanhar Pedido Pendente'
+                      : merchantStore
+                        ? 'Ir para o Meu Painel Real'
+                        : 'Abrir a Minha Loja Real Agora'}
                     <ArrowRight className="w-4 h-4" />
                   </Link>
                   <Link

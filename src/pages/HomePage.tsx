@@ -52,7 +52,8 @@ type QuickLineFilter =
   | 'computadores';
 
 export const HomePage: React.FC = () => {
-  const { platformSettings } = useAuth();
+  const { platformSettings, merchantStore } = useAuth();
+  const isPendingStore = merchantStore?.status === 'PENDING_APPROVAL';
   const [liveStores, setLiveStores] = useState<Store[]>([]);
   const [liveProducts, setLiveProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
@@ -557,12 +558,21 @@ export const HomePage: React.FC = () => {
                 Explorar Serviços
                 <ArrowRight className="w-4 h-4" />
               </Link>
-              <Link
-                to="/abrir-loja?tipo=servicos"
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-orange-500 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 text-xs sm:text-sm font-semibold whitespace-nowrap"
-              >
-                Registar Meu Serviço
-              </Link>
+              {merchantStore ? (
+                <Link
+                  to="/comerciante"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-orange-500 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 text-xs sm:text-sm font-semibold whitespace-nowrap"
+                >
+                  {isPendingStore ? 'Pedido Pendente de Aprovação' : 'Gerir Meu Painel'}
+                </Link>
+              ) : (
+                <Link
+                  to="/abrir-loja?tipo=servicos"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-orange-500 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 text-xs sm:text-sm font-semibold whitespace-nowrap"
+                >
+                  Registar Meu Serviço
+                </Link>
+              )}
             </div>
           </div>
 
@@ -647,21 +657,34 @@ export const HomePage: React.FC = () => {
             <div className="rounded-2xl bg-[#0B1F3A] dark:bg-slate-800/80 dark:border dark:border-slate-700 text-white p-5 flex flex-col justify-between">
               <div>
                 <p className="text-xs font-semibold text-orange-400">
-                  Jardineiro, Babá, Pedreiro, Arquitecto...
+                  {merchantStore
+                    ? `A tua loja: ${merchantStore.name}`
+                    : 'Jardineiro, Babá, Pedreiro, Arquitecto...'}
                 </p>
                 <h3 className="mt-2 font-display text-lg font-bold">
-                  Tens um serviço ou ofício para oferecer?
+                  {isPendingStore
+                    ? 'O teu pedido está pendente de aprovação'
+                    : merchantStore
+                      ? 'Gere o teu portfólio e serviços no painel'
+                      : 'Tens um serviço ou ofício para oferecer?'}
                 </h3>
                 <p className="mt-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  Cria a tua página profissional com galeria de fotos dos teus trabalhos e recebe
-                  clientes directos em toda a tua província.
+                  {isPendingStore
+                    ? 'O pedido da tua loja/perfil já foi recebido e aguarda validação do administrador.'
+                    : merchantStore
+                      ? 'Acede ao teu painel para publicar serviços, produtos e actualizar o teu portfólio.'
+                      : 'Cria a tua página profissional com galeria de fotos dos teus trabalhos e recebe clientes directos em toda a tua província.'}
                 </p>
               </div>
               <Link
-                to="/abrir-loja?tipo=servicos"
+                to={merchantStore ? '/comerciante' : '/abrir-loja?tipo=servicos'}
                 className="mt-5 w-full py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-semibold text-center transition-colors"
               >
-                Cadastrar Prestador de Serviço
+                {isPendingStore
+                  ? 'Ver Estado do Pedido Pendente'
+                  : merchantStore
+                    ? 'Ir para o Meu Painel'
+                    : 'Cadastrar Prestador de Serviço'}
               </Link>
             </div>
           </div>
@@ -765,24 +788,37 @@ export const HomePage: React.FC = () => {
               );
             })}
 
-            {/* Callout Card to Open Your Own Real Store */}
+            {/* Callout Card to Open Your Own Real Store or Show Pending Status */}
             <div className="bg-[#0B1F3A] dark:bg-slate-900 dark:border dark:border-slate-800 text-white rounded-2xl p-6 flex flex-col justify-between">
               <div>
-                <p className="text-xs font-semibold text-orange-400">Para Comerciantes</p>
+                <p className="text-xs font-semibold text-orange-400">
+                  {merchantStore ? `A tua vitrine · ${merchantStore.name}` : 'Para Comerciantes'}
+                </p>
                 <h3 className="mt-2 font-display text-xl font-bold">
-                  Queres uma loja como a Inclucomerce?
+                  {isPendingStore
+                    ? 'Pedido da tua loja pendente de aprovação'
+                    : merchantStore
+                      ? 'Gere a tua loja no painel do comerciante'
+                      : 'Queres uma loja como a Inclucomerce?'}
                 </h3>
                 <p className="mt-2 text-sm text-slate-300 leading-relaxed">
-                  Cria a tua loja independente em Moçambique, publica os teus produtos e recebe
-                  100% do valor das tuas vendas sem comissões.
+                  {isPendingStore
+                    ? 'A tua loja já está registada e aguarda apenas a aprovação do administrador para ficar visível no catálogo.'
+                    : merchantStore
+                      ? 'Publica novos produtos, acompanha encomendas e controla o estado da tua assinatura.'
+                      : 'Cria a tua loja independente em Moçambique, publica os teus produtos e recebe 100% do valor das tuas vendas sem comissões.'}
                 </p>
               </div>
               <div className="mt-6 flex flex-col gap-2.5">
                 <Link
-                  to="/abrir-loja"
+                  to={merchantStore ? '/comerciante' : '/abrir-loja'}
                   className="w-full py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold text-center transition-colors"
                 >
-                  Abrir Minha Loja Agora
+                  {isPendingStore
+                    ? 'Acompanhar Pedido Pendente'
+                    : merchantStore
+                      ? 'Ir para o Painel da Minha Loja'
+                      : 'Abrir Minha Loja Agora'}
                 </Link>
                 <Link
                   to="/painel-demo"
@@ -884,10 +920,14 @@ export const HomePage: React.FC = () => {
                 </p>
               </div>
               <Link
-                to="/abrir-loja"
+                to={merchantStore ? '/comerciante' : '/abrir-loja'}
                 className="mt-6 w-full py-3 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold text-center transition-colors"
               >
-                Criar a Minha Loja
+                {isPendingStore
+                  ? 'Ver Estado do Pedido Pendente'
+                  : merchantStore
+                    ? 'Gerir a Minha Loja'
+                    : 'Criar a Minha Loja'}
               </Link>
             </div>
           </div>

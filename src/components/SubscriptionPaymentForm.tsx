@@ -21,6 +21,7 @@ interface SubscriptionPaymentFormProps {
   store: Store;
   merchantName: string;
   settings: PlatformSettings;
+  currentPlanType?: SubscriptionPlanType;
   onSubmitted: () => void;
 }
 
@@ -28,6 +29,7 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
   store,
   merchantName: initialMerchantName,
   settings,
+  currentPlanType,
   onSubmitted,
 }) => {
   const [planType, setPlanType] = useState<SubscriptionPlanType>('QUARTERLY');
@@ -120,6 +122,13 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
     <div className="space-y-6">
       {/* Pricing Comparison */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
+        {currentPlanType === 'TRIAL' && (
+          <div className="mb-4 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed">
+            <strong>Modo Experimental activo ou em análise:</strong> O período experimental é
+            definido pelo administrador. Sempre que quiseres, podes activar um pacote regular
+            (Mensal ou Trimestral) enviando o comprovativo abaixo.
+          </div>
+        )}
         <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
           1. Escolha o Plano de Assinatura
         </h3>

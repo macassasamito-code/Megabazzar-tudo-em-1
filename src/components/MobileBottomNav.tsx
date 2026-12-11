@@ -6,7 +6,7 @@ import { useCart } from '../context/CartContext';
 
 export const MobileBottomNav: React.FC = () => {
   const location = useLocation();
-  const { firebaseUser, isMerchant, isAdmin } = useAuth();
+  const { firebaseUser, merchantStore, isMerchant, isAdmin } = useAuth();
   const { totalItems, setDrawerOpen } = useCart();
 
   if (location.pathname === '/apresentacao') return null;
@@ -14,20 +14,23 @@ export const MobileBottomNav: React.FC = () => {
   const isActive = (path: string) =>
     path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
 
+  const hasMerchantAccess = isMerchant || Boolean(merchantStore);
   const accountPath = isAdmin
     ? '/admin'
-    : isMerchant
+    : hasMerchantAccess
       ? '/comerciante'
       : firebaseUser
         ? '/conta'
         : '/entrar';
   const accountLabel = isAdmin
     ? 'Admin'
-    : isMerchant
-      ? 'Painel'
-      : firebaseUser
-        ? 'Conta'
-        : 'Entrar';
+    : merchantStore?.status === 'PENDING_APPROVAL'
+      ? 'Pendente'
+      : hasMerchantAccess
+        ? 'Painel'
+        : firebaseUser
+          ? 'Conta'
+          : 'Entrar';
 
   return (
     <nav

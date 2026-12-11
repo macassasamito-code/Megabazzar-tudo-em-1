@@ -8,6 +8,9 @@ import {
   KeyRound,
   Mail,
   Send,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
   Store,
   User,
   UserPlus,
@@ -46,6 +49,7 @@ export const AuthPage: React.FC = () => {
 
   const {
     firebaseUser,
+    merchantStore,
     loading: authLoading,
     signInWithGoogle,
     signInWithEmail,
@@ -68,13 +72,21 @@ export const AuthPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
+  const resolveDestination = () => {
+    if (redirect && redirect !== '/') {
+      if (redirect === '/abrir-loja' && merchantStore) return '/comerciante';
+      return redirect;
+    }
+    if (merchantStore) return '/comerciante';
+    return role === 'MERCHANT' ? '/abrir-loja' : '/';
+  };
+
   useEffect(() => {
     if (!authLoading && firebaseUser && firebaseUser.emailVerified) {
-      navigate(role === 'MERCHANT' && redirect === '/' ? '/abrir-loja' : redirect, {
-        replace: true,
-      });
+      navigate(resolveDestination(), { replace: true });
     }
-  }, [authLoading, firebaseUser, navigate, redirect, role]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, firebaseUser, merchantStore]);
 
   const mapAuthError = (err: unknown): { message: string; unverified?: boolean } => {
     const msg = err instanceof Error ? err.message : String(err);
@@ -143,7 +155,7 @@ export const AuthPage: React.FC = () => {
     setBusy(true);
     try {
       await signInWithGoogle(role);
-      navigate(role === 'MERCHANT' && redirect === '/' ? '/abrir-loja' : redirect);
+      navigate(resolveDestination());
     } catch (err) {
       const mapped = mapAuthError(err);
       setError(mapped.message);
@@ -178,7 +190,7 @@ export const AuthPage: React.FC = () => {
     try {
       if (mode === 'login') {
         await signInWithEmail(email, password);
-        navigate(redirect);
+        navigate(resolveDestination());
       } else if (mode === 'register') {
         const res = await registerWithEmail({ fullName, email, password, phone, role });
         if (res.needsVerification) {
@@ -187,7 +199,7 @@ export const AuthPage: React.FC = () => {
           );
           setMode('login');
         } else {
-          navigate(role === 'MERCHANT' ? '/abrir-loja' : redirect);
+          navigate(resolveDestination());
         }
       } else {
         await resetPassword(email);
@@ -204,275 +216,421 @@ export const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[82vh] bg-slate-50 dark:bg-slate-950 flex items-center justify-center px-4 py-10 transition-colors duration-200">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 shadow-sm">
-        <div className="text-center">
-          <img
-            src={LOGO_URL}
-            alt="MEGABAZZAR"
-            referrerPolicy="no-referrer"
-            className="h-12 w-12 object-contain mx-auto rounded-xl bg-white/95 p-1"
-          />
-          <h1 className="mt-3 font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100">
-            {mode === 'reset'
-              ? 'Recuperar Acesso'
-              : mode === 'register'
-                ? role === 'MERCHANT'
-                  ? 'Criar Conta de Vendedor'
-                  : 'Criar Conta MEGABAZZAR'
-                : role === 'MERCHANT'
-                  ? 'Entrar como Vendedor'
-                  : 'Entrar na MEGABAZZAR'}
-          </h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {mode === 'reset'
-              ? 'Recebe o link no teu email para definir nova palavra-passe.'
-              : mode === 'register'
-                ? 'Cria a tua conta com email primeiramente ou acede com o teu Gmail.'
-                : 'Entra com o teu email ou escolhe a tua conta Gmail abaixo.'}
-          </p>
+    <div className="min-h-[85vh] bg-[#F8FAFC] dark:bg-slate-950 flex items-center justify-center px-4 py-8 sm:py-12 transition-colors duration-200">
+      <div className="w-full max-w-5xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm grid grid-cols-1 lg:grid-cols-12">
+        {/* Left Editorial Brand & Value Panel */}
+        <div className="hidden lg:flex lg:col-span-5 bg-[#0B1F3A] text-white p-8 xl:p-10 flex-col justify-between relative overflow-hidden">
+          <div className="absolute -right-24 -top-24 w-64 h-64 rounded-full bg-orange-500/10 pointer-events-none" />
+          <div className="absolute -left-20 -bottom-24 w-72 h-72 rounded-full bg-white/5 pointer-events-none" />
+
+          <div className="relative z-10">
+            <div className="flex items-center gap-3">
+              <img
+                src={LOGO_URL}
+                alt="MEGABAZZAR"
+                referrerPolicy="no-referrer"
+                className="h-11 w-11 object-contain rounded-xl bg-white p-1"
+              />
+              <div>
+                <p className="font-display text-lg font-bold tracking-tight">MEGABAZZAR</p>
+                <p className="text-[11px] text-orange-300 font-medium">
+                  Lojas, Serviços & Produtos Digitais
+                </p>
+              </div>
+            </div>
+
+            <h2 className="mt-8 font-display text-2xl xl:text-3xl font-bold leading-snug">
+              {role === 'MERCHANT'
+                ? 'Cria a tua loja, perfil profissional ou portfólio de serviços em minutos.'
+                : 'Compra com segurança e contrata profissionais verificados em todo Moçambique.'}
+            </h2>
+            <p className="mt-3 text-sm text-slate-300 leading-relaxed">
+              {role === 'MERCHANT'
+                ? 'Opera a tua vitrine própria com 0% de comissão sobre vendas e inicia com o Modo Experimental ou plano regular.'
+                : 'Acompanha encomendas, guarda os teus dados de entrega e acede directamente às lojas e prestadores locais.'}
+            </p>
+
+            <div className="mt-8 pt-6 border-t border-white/10 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+                  <Store className="w-4 h-4 text-orange-400" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-white">0% de comissão por venda</p>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Recebe os pagamentos directamente via M-Pesa, e-Mola ou mKesh.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4 text-orange-400" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-white">
+                    Modo Experimental disponível
+                  </p>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Submete a tua loja ou portfólio de serviços para aprovação com período
+                    experimental definido pela administração.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-4 h-4 text-orange-400" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-white">Verificação transparente</p>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Cada pedido de loja passa pela administração para garantir confiança aos
+                    clientes.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="relative z-10 pt-6 border-t border-white/10 text-xs text-slate-400">
+            Moçambique · Vendas directas, portfólios e entregas locais
+          </div>
         </div>
 
-        {/* Priority Tab Switcher: Criar Conta FIRST, Entrar SECOND */}
-        {mode !== 'reset' && (
-          <div className="mt-5 grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('register');
-                setError(null);
-                setInfo(null);
-                setNeedsVerificationRetry(false);
-              }}
-              className={`py-2.5 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                mode === 'register'
-                  ? 'bg-white dark:bg-slate-900 text-orange-600 dark:text-orange-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              Criar Conta
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setError(null);
-                setInfo(null);
-                setNeedsVerificationRetry(false);
-              }}
-              className={`py-2.5 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                mode === 'login'
-                  ? 'bg-white dark:bg-slate-900 text-[#0B1F3A] dark:text-slate-100 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <Mail className="w-3.5 h-3.5" />
-              Já tenho conta
-            </button>
-          </div>
-        )}
-
-        {error && (
-          <div className="mt-4 p-3.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300 space-y-2.5">
-            <div className="flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-            {needsVerificationRetry && email && password && (
-              <button
-                type="button"
-                disabled={resending}
-                onClick={handleResendVerification}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold transition-colors disabled:opacity-50"
-              >
-                <Send className="w-3 h-3" />
-                {resending ? 'A reenviar...' : 'Reenviar email de verificação'}
-              </button>
-            )}
-          </div>
-        )}
-
-        {info && (
-          <div className="mt-4 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900/60 text-xs text-emerald-800 dark:text-emerald-300 flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{info}</span>
-          </div>
-        )}
-
-        {/* Priority #1: Email Account Creation / Email Login Form */}
-        <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
-          {mode === 'register' && (
+        {/* Right Form Panel */}
+        <div className="lg:col-span-7 p-6 sm:p-8 xl:p-10">
+          <div className="flex items-center gap-3 lg:hidden mb-5">
+            <img
+              src={LOGO_URL}
+              alt="MEGABAZZAR"
+              referrerPolicy="no-referrer"
+              className="h-10 w-10 object-contain rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-1"
+            />
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Nome completo *
-              </label>
-              <input
-                type="text"
-                required
-                autoComplete="name"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Ex.: António Nhantumbo"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
-              />
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Email *
-            </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="seuemail@gmail.com"
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
-              />
+              <p className="font-display text-base font-bold text-[#0B1F3A] dark:text-slate-100">
+                MEGABAZZAR
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Lojas, Serviços & Portfólios
+              </p>
             </div>
           </div>
 
+          {/* Account Type Selector: Customer vs Store/Service Portfolio */}
           {mode !== 'reset' && (
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Palavra-passe *
-                </label>
-                {mode === 'login' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('reset');
-                      setError(null);
-                    }}
-                    className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-orange-600 dark:hover:text-orange-400"
-                  >
-                    Esqueci a palavra-passe
-                  </button>
-                )}
-              </div>
-              <div className="relative">
-                <KeyRound className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
-                  className="w-full pl-10 pr-10 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
-                />
+            <div className="mb-6">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                Tipo de Perfil
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Ocultar palavra-passe' : 'Mostrar palavra-passe'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-0.5"
+                  onClick={() => setRole('CUSTOMER')}
+                  className={`p-3 rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
+                    role === 'CUSTOMER'
+                      ? 'border-[#0B1F3A] dark:border-orange-500 bg-slate-50 dark:bg-slate-800'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      role === 'CUSTOMER'
+                        ? 'bg-[#0B1F3A] dark:bg-orange-500 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    <ShoppingBag className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      Cliente
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                      Comprar e encomendar
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRole('MERCHANT')}
+                  className={`p-3 rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
+                    role === 'MERCHANT'
+                      ? 'border-orange-500 bg-orange-50/50 dark:bg-orange-950/30'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      role === 'MERCHANT'
+                        ? 'bg-orange-500 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    <Store className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      Loja ou Portfólio
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                      Vender ou prestar serviços
+                    </p>
+                  </div>
                 </button>
               </div>
             </div>
           )}
 
-          {mode === 'register' && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Telemóvel / WhatsApp{' '}
-                <span className="font-normal text-slate-400 dark:text-slate-500">(opcional)</span>
-              </label>
-              <input
-                type="tel"
-                autoComplete="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="Ex.: 84 123 4567"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
-              />
+          <div>
+            <h1 className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100">
+              {mode === 'reset'
+                ? 'Recuperar Acesso'
+                : mode === 'register'
+                  ? role === 'MERCHANT'
+                    ? 'Criar Conta para Loja ou Serviços'
+                    : 'Criar Conta MEGABAZZAR'
+                  : role === 'MERCHANT'
+                    ? 'Entrar na Conta de Loja / Serviços'
+                    : 'Entrar na MEGABAZZAR'}
+            </h1>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {mode === 'reset'
+                ? 'Recebe o link no teu email para definir uma nova palavra-passe.'
+                : mode === 'register'
+                  ? 'Cria a tua conta com email primeiramente ou acede directamente com o teu Gmail.'
+                  : 'Entra com o teu email ou escolhe a tua conta Gmail abaixo.'}
+            </p>
+          </div>
+
+          {/* Priority Tab Switcher: Criar Conta FIRST, Entrar SECOND */}
+          {mode !== 'reset' && (
+            <div className="mt-5 grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('register');
+                  setError(null);
+                  setInfo(null);
+                  setNeedsVerificationRetry(false);
+                }}
+                className={`py-2.5 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  mode === 'register'
+                    ? 'bg-white dark:bg-slate-900 text-orange-600 dark:text-orange-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                Criar Conta
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError(null);
+                  setInfo(null);
+                  setNeedsVerificationRetry(false);
+                }}
+                className={`py-2.5 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  mode === 'login'
+                    ? 'bg-white dark:bg-slate-900 text-[#0B1F3A] dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <Mail className="w-3.5 h-3.5" />
+                Já tenho conta
+              </button>
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={busy}
-            className={`w-full py-3 px-4 rounded-xl text-white text-sm font-semibold transition-colors min-h-[46px] disabled:opacity-50 shadow-sm ${
-              mode === 'register'
-                ? 'bg-orange-500 hover:bg-orange-600'
-                : 'bg-[#0B1F3A] hover:bg-[#112C52] dark:bg-orange-500 dark:hover:bg-orange-600'
-            }`}
-          >
-            {busy
-              ? 'A processar...'
-              : mode === 'register'
-                ? 'Criar Conta com Email'
-                : mode === 'login'
-                  ? 'Entrar com Email'
-                  : 'Enviar Link de Recuperação'}
-          </button>
-        </form>
+          {error && (
+            <div className="mt-4 p-3.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300 space-y-2.5">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+              {needsVerificationRetry && email && password && (
+                <button
+                  type="button"
+                  disabled={resending}
+                  onClick={handleResendVerification}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold transition-colors disabled:opacity-50"
+                >
+                  <Send className="w-3 h-3" />
+                  {resending ? 'A reenviar...' : 'Reenviar email de verificação'}
+                </button>
+              )}
+            </div>
+          )}
 
-        {/* Secondary Fast Access: Login com Gmail */}
-        {mode !== 'reset' && (
-          <div className="mt-5">
-            <div className="relative flex items-center justify-center my-4">
-              <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
-              <span className="px-3 text-[11px] font-medium text-slate-400 dark:text-slate-500 bg-white dark:bg-slate-900 whitespace-nowrap">
-                ou acede com o teu Gmail
-              </span>
-              <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
+          {info && (
+            <div className="mt-4 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900/60 text-xs text-emerald-800 dark:text-emerald-300 flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{info}</span>
+            </div>
+          )}
+
+          {/* Priority #1: Email Account Creation / Email Login Form */}
+          <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+            {mode === 'register' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Nome completo *
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      required
+                      autoComplete="name"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Ex.: António Nhantumbo"
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Telemóvel / WhatsApp{' '}
+                    <span className="font-normal text-slate-400 dark:text-slate-500">(opcional)</span>
+                  </label>
+                  <input
+                    type="tel"
+                    autoComplete="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="Ex.: 84 123 4567"
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Email *
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="seuemail@gmail.com"
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
+                />
+              </div>
             </div>
 
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleGoogle}
-              className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-sm font-semibold flex items-center justify-center gap-3 transition-colors min-h-[48px] disabled:opacity-50 shadow-xs"
-            >
-              <GmailIcon className="w-5 h-5 shrink-0" />
-              <span>Entrar com Gmail</span>
-            </button>
-            <p className="mt-1.5 text-center text-[11px] text-slate-500 dark:text-slate-400">
-              Clica acima para escolher a tua conta Gmail e entrar imediatamente.
-            </p>
-          </div>
-        )}
+            {mode !== 'reset' && (
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Palavra-passe *
+                  </label>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('reset');
+                        setError(null);
+                      }}
+                      className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-orange-600 dark:hover:text-orange-400"
+                    >
+                      Esqueci a palavra-passe
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Mínimo 6 caracteres"
+                    className="w-full pl-10 pr-10 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Ocultar palavra-passe' : 'Mostrar palavra-passe'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-0.5"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+            )}
 
-        {/* Role Switcher & Back Action */}
-        <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-          {mode === 'reset' ? (
             <button
-              type="button"
-              onClick={() => setMode('login')}
-              className="font-semibold text-[#0B1F3A] dark:text-slate-200 hover:text-orange-600 dark:hover:text-orange-400"
+              type="submit"
+              disabled={busy}
+              className={`w-full py-3 px-4 rounded-xl text-white text-sm font-semibold transition-colors min-h-[46px] disabled:opacity-50 shadow-xs ${
+                mode === 'register'
+                  ? 'bg-orange-500 hover:bg-orange-600'
+                  : 'bg-[#0B1F3A] hover:bg-[#112C52] dark:bg-orange-500 dark:hover:bg-orange-600'
+              }`}
             >
-              ← Voltar ao login
+              {busy
+                ? 'A processar...'
+                : mode === 'register'
+                  ? role === 'MERCHANT'
+                    ? 'Criar Conta de Loja / Serviços com Email'
+                    : 'Criar Conta com Email'
+                  : mode === 'login'
+                    ? 'Entrar com Email'
+                    : 'Enviar Link de Recuperação'}
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setRole((r) => (r === 'CUSTOMER' ? 'MERCHANT' : 'CUSTOMER'))}
-              className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-orange-600 dark:hover:text-orange-400 transition-colors"
-            >
-              {role === 'CUSTOMER' ? (
-                <>
-                  <Store className="w-3.5 h-3.5 text-orange-500" />
-                  <span>És comerciante ou prestador? Criar conta de Vendedor</span>
-                </>
-              ) : (
-                <>
-                  <User className="w-3.5 h-3.5 text-[#0B1F3A] dark:text-slate-200" />
-                  <span>Voltar à conta de Cliente</span>
-                </>
-              )}
-            </button>
+          </form>
+
+          {/* Secondary Fast Access: Login com Gmail */}
+          {mode !== 'reset' && (
+            <div className="mt-5">
+              <div className="relative flex items-center justify-center my-4">
+                <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
+                <span className="px-3 text-[11px] font-medium text-slate-400 dark:text-slate-500 bg-white dark:bg-slate-900 whitespace-nowrap">
+                  ou acede rapidamente com o teu Gmail
+                </span>
+                <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
+              </div>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleGoogle}
+                className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-sm font-semibold flex items-center justify-center gap-3 transition-colors min-h-[48px] disabled:opacity-50 shadow-xs"
+              >
+                <GmailIcon className="w-5 h-5 shrink-0" />
+                <span>Entrar com Gmail</span>
+              </button>
+              <p className="mt-1.5 text-center text-[11px] text-slate-500 dark:text-slate-400">
+                Clica acima para escolher a tua conta Gmail e entrar imediatamente.
+              </p>
+            </div>
+          )}
+
+          {mode === 'reset' && (
+            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setMode('login')}
+                className="text-xs font-semibold text-[#0B1F3A] dark:text-slate-200 hover:text-orange-600 dark:hover:text-orange-400"
+              >
+                ← Voltar ao login
+              </button>
+            </div>
           )}
         </div>
       </div>
     </div>
   );
 };
+
