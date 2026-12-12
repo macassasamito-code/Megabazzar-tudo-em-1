@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
   setDoc,
@@ -1541,86 +1542,89 @@ export async function fetchPublicActiveStoresAndProducts(): Promise<{
   stores: Store[];
   products: Product[];
 }> {
-  try {
-    const storesQuery = query(
-      collection(db, 'stores'),
-      where('status', '==', 'APPROVED'),
-      where('subscriptionStatus', '==', 'ACTIVE')
-    );
-    const productsQuery = query(collection(db, 'products'), where('isActive', '==', true));
+  const storesQuery = query(
+    collection(db, 'stores'),
+    where('status', '==', 'APPROVED'),
+    where('subscriptionStatus', '==', 'ACTIVE'),
+    limit(150)
+  );
+  const productsQuery = query(
+    collection(db, 'products'),
+    where('isActive', '==', true),
+    limit(300)
+  );
 
-    const [storesSnap, productsSnap] = await Promise.all([
-      getDocs(storesQuery),
-      getDocs(productsQuery),
-    ]);
+  const [storesSnap, productsSnap] = await Promise.all([
+    getDocs(storesQuery).catch((error) => handleFirestoreError(error, OperationType.LIST, 'stores')),
+    getDocs(productsQuery).catch((error) =>
+      handleFirestoreError(error, OperationType.LIST, 'products')
+    ),
+  ]);
 
-    const nowMs = Date.now();
-    const stores: Store[] = storesSnap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))
-      .filter((s) => {
-        if (!s.subscriptionExpiresAt) return true;
-        const expMs = new Date(s.subscriptionExpiresAt).getTime();
-        return Number.isNaN(expMs) || expMs > nowMs;
-      });
+  const nowMs = Date.now();
+  const stores: Store[] = storesSnap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))
+    .filter((s) => {
+      if (!s.subscriptionExpiresAt) return true;
+      const expMs = new Date(s.subscriptionExpiresAt).getTime();
+      return Number.isNaN(expMs) || expMs > nowMs;
+    });
 
-    const activeStoreSlugs = new Set(stores.map((s) => s.slug));
-    const products: Product[] = productsSnap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
-      .filter((p) => activeStoreSlugs.has(p.storeId));
+  const activeStoreSlugs = new Set(stores.map((s) => s.slug));
+  const products: Product[] = productsSnap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
+    .filter((p) => activeStoreSlugs.has(p.storeId));
 
-    return { stores, products };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'stores/products');
-  }
+  return { stores, products };
 }
 
 export async function fetchPublicActiveServicesAndPortfolio(): Promise<{
   serviceProviders: Store[];
   portfolioItems: ServicePortfolioItem[];
 }> {
-  try {
-    const storesQuery = query(
-      collection(db, 'stores'),
-      where('status', '==', 'APPROVED'),
-      where('subscriptionStatus', '==', 'ACTIVE')
-    );
-    const portfolioQuery = query(
-      collection(db, 'service_portfolio'),
-      where('isActive', '==', true)
-    );
+  const storesQuery = query(
+    collection(db, 'stores'),
+    where('status', '==', 'APPROVED'),
+    where('subscriptionStatus', '==', 'ACTIVE'),
+    limit(150)
+  );
+  const portfolioQuery = query(
+    collection(db, 'service_portfolio'),
+    where('isActive', '==', true),
+    limit(200)
+  );
 
-    const [storesSnap, portfolioSnap] = await Promise.all([
-      getDocs(storesQuery),
-      getDocs(portfolioQuery),
-    ]);
+  const [storesSnap, portfolioSnap] = await Promise.all([
+    getDocs(storesQuery).catch((error) => handleFirestoreError(error, OperationType.LIST, 'stores')),
+    getDocs(portfolioQuery).catch((error) =>
+      handleFirestoreError(error, OperationType.LIST, 'service_portfolio')
+    ),
+  ]);
 
-    const nowMs = Date.now();
-    const activeStores: Store[] = storesSnap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))
-      .filter((s) => {
-        if (!s.subscriptionExpiresAt) return true;
-        const expMs = new Date(s.subscriptionExpiresAt).getTime();
-        return Number.isNaN(expMs) || expMs > nowMs;
-      });
+  const nowMs = Date.now();
+  const activeStores: Store[] = storesSnap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))
+    .filter((s) => {
+      if (!s.subscriptionExpiresAt) return true;
+      const expMs = new Date(s.subscriptionExpiresAt).getTime();
+      return Number.isNaN(expMs) || expMs > nowMs;
+    });
 
-    const serviceProviders = activeStores.filter(
-      (s) =>
-        s.storeType === 'SERVICES' ||
-        s.storeType === 'HYBRID' ||
-        s.category === 'servicos' ||
-        Boolean(s.serviceCategory)
-    );
+  const serviceProviders = activeStores.filter(
+    (s) =>
+      s.storeType === 'SERVICES' ||
+      s.storeType === 'HYBRID' ||
+      s.category === 'servicos' ||
+      Boolean(s.serviceCategory)
+  );
 
-    const activeStoreSlugs = new Set(activeStores.map((s) => s.slug));
-    const portfolioItems: ServicePortfolioItem[] = portfolioSnap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<ServicePortfolioItem, 'id'>) }))
-      .filter((item) => activeStoreSlugs.has(item.storeId))
-      .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+  const activeStoreSlugs = new Set(activeStores.map((s) => s.slug));
+  const portfolioItems: ServicePortfolioItem[] = portfolioSnap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Omit<ServicePortfolioItem, 'id'>) }))
+    .filter((item) => activeStoreSlugs.has(item.storeId))
+    .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
 
-    return { serviceProviders, portfolioItems };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'stores/service_portfolio');
-  }
+  return { serviceProviders, portfolioItems };
 }
 
 export async function fetchPublicProductBySlugOrId(slugOrId: string): Promise<Product | null> {

@@ -39,6 +39,7 @@ export const StoresDirectoryPage: React.FC = () => {
       .then(({ stores: s }) => {
         if (active) setLiveStores(s);
       })
+      .catch((err) => console.warn('Stores directory load notice:', err))
       .finally(() => {
         if (active) setLoading(false);
       });

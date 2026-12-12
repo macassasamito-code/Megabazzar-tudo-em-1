@@ -53,6 +53,9 @@ const AdminDashboardPage = lazy(() =>
 const LaunchPresentationPage = lazy(() =>
   import('./pages/LaunchPresentationPage').then((m) => ({ default: m.LaunchPresentationPage }))
 );
+const PrivacyPolicyPage = lazy(() =>
+  import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage }))
+);
 const NotFoundPage = lazy(() =>
   import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
 );
@@ -92,6 +95,7 @@ const AppShell: React.FC = () => {
             <Route path="/painel-demo" element={<DemoMerchantPanelPage />} />
             <Route path="/admin" element={<AdminDashboardPage />} />
             <Route path="/apresentacao" element={<LaunchPresentationPage />} />
+            <Route path="/privacidade" element={<PrivacyPolicyPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>

@@ -68,6 +68,11 @@ export const Footer: React.FC = () => {
                 Apresentação de Lançamento
               </Link>
             </li>
+            <li>
+              <Link to="/privacidade" className="hover:text-white transition-colors">
+                Política de Privacidade
+              </Link>
+            </li>
           </ul>
         </div>
 
@@ -95,7 +100,13 @@ export const Footer: React.FC = () => {
       <div className="border-t border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
           <p>© {new Date().getFullYear()} MEGABAZZAR Moçambique. Todos os direitos reservados.</p>
-          <p>0% comissão sobre vendas · Pagamento directo ao comerciante</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+            <Link to="/privacidade" className="hover:text-white underline underline-offset-2 transition-colors">
+              Política de Privacidade
+            </Link>
+            <span aria-hidden="true">·</span>
+            <p>0% comissão sobre vendas · Pagamento directo ao comerciante</p>
+          </div>
         </div>
       </div>
     </footer>

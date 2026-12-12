@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
@@ -625,6 +625,17 @@ export const AuthPage: React.FC = () => {
               </p>
             </div>
           )}
+
+          <p className="mt-4 text-center text-[11px] text-slate-500 dark:text-slate-400">
+            Ao continuar, concordas com a nossa{' '}
+            <Link
+              to="/privacidade"
+              className="font-semibold text-[#0B1F3A] dark:text-orange-400 hover:underline"
+            >
+              Política de Privacidade
+            </Link>
+            .
+          </p>
 
           {mode === 'reset' && (
             <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">

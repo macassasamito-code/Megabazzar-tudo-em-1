@@ -76,20 +76,24 @@ export const HomePage: React.FC = () => {
     let active = true;
     async function load() {
       try {
-        const [{ stores: activeStores, products: activeProducts }, catsSnap, promoSnap] =
-          await Promise.all([
-            fetchPublicActiveStoresAndProducts(),
-            getDocs(query(collection(db, 'categories'), where('active', '==', true))).catch(
-              () => null
-            ),
-            getDocs(query(collection(db, 'promotions'), where('active', '==', true))).catch(
-              () => null
-            ),
-          ]);
+        const [catalogData, catsSnap, promoSnap] = await Promise.all([
+          fetchPublicActiveStoresAndProducts().catch((err) => {
+            console.warn('Marketplace live catalog fallback active:', err);
+            return null;
+          }),
+          getDocs(query(collection(db, 'categories'), where('active', '==', true))).catch(
+            () => null
+          ),
+          getDocs(query(collection(db, 'promotions'), where('active', '==', true))).catch(
+            () => null
+          ),
+        ]);
 
         if (!active) return;
-        setLiveStores(activeStores);
-        setLiveProducts(activeProducts);
+        if (catalogData) {
+          setLiveStores(catalogData.stores);
+          setLiveProducts(catalogData.products);
+        }
 
         if (catsSnap && !catsSnap.empty) {
           const loaded = catsSnap.docs
@@ -103,8 +107,6 @@ export const HomePage: React.FC = () => {
             promoSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PromotionBanner, 'id'>) }))
           );
         }
-      } catch (err) {
-        console.error('Marketplace load error:', err);
       } finally {
         if (active) setLoading(false);
       }

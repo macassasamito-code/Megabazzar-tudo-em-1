@@ -1,31 +1,24 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, initializeFirestore, type Firestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
 
-const CUSTOM_PRODUCTION_AUTH_DOMAIN = 'megabazzartudoem1.incluarte.online';
-const useCustomAuthDomain = import.meta.env.VITE_USE_CUSTOM_AUTH_DOMAIN === 'true';
-const resolvedAuthDomain =
-  useCustomAuthDomain &&
-  typeof window !== 'undefined' &&
-  window.location.hostname === CUSTOM_PRODUCTION_AUTH_DOMAIN
-    ? CUSTOM_PRODUCTION_AUTH_DOMAIN
-    : import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain;
+const firebaseConfig = {
+  apiKey: "AIzaSyCX1Hw-Gc55AbsBNbap6M9WcUyChmLopV4",
+  authDomain: "megabazzartudoem1.incluarte.online",
+  projectId: "incluarte-b8987",
+  storageBucket: "incluarte-b8987.firebasestorage.app",
+  messagingSenderId: "998210568779",
+  appId: "1:998210568779:web:85276036a2256e6cb803ce",
+  measurementId: "G-CE1RZVZ3N3"
+};
 
-const app = initializeApp({
-  ...firebaseConfig,
-  authDomain: resolvedAuthDomain,
-});
+const app = initializeApp(firebaseConfig);
 
 function createFirestoreInstance(): Firestore {
   try {
-    return initializeFirestore(
-      app,
-      { experimentalForceLongPolling: true },
-      firebaseConfig.firestoreDatabaseId
-    );
+    return initializeFirestore(app, { experimentalForceLongPolling: true });
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    return getFirestore(app);
   }
 }
 

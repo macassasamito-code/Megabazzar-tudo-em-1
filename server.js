@@ -16,20 +16,12 @@ const distDir = path.join(__dirname, 'dist');
 const indexHtmlPath = path.join(distDir, 'index.html');
 const viteConfigPath = path.join(__dirname, 'vite.config.ts');
 const viteBinPath = path.join(__dirname, 'node_modules', 'vite', 'bin', 'vite.js');
-const firebaseConfigPath = path.join(__dirname, 'firebase-applet-config.json');
 
 function resolveFirebaseAuthTargetHost() {
   if (process.env.FIREBASE_AUTH_DOMAIN) {
     return process.env.FIREBASE_AUTH_DOMAIN;
   }
-  try {
-    const raw = fs.readFileSync(firebaseConfigPath, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed?.authDomain) return String(parsed.authDomain);
-  } catch {
-    // Fallback below
-  }
-  return 'natural-buckeye-wtvkm.firebaseapp.com';
+  return 'incluarte-b8987.firebaseapp.com';
 }
 
 const firebaseAuthTargetHost = resolveFirebaseAuthTargetHost();
