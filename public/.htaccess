@@ -12,7 +12,9 @@ RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
 RewriteRule ^ - [L]
 
-# 3. Route all client-side React Router paths (/loja/:slug, /painel-demo, /admin, etc.) to index.html
+# 3. Route all client-side React Router paths (/loja/:slug, /painel-demo, /admin, etc.) to index.html,
+#    preserving Firebase reserved paths (/__/auth/*, /__/firebase/*)
+RewriteCond %{REQUEST_URI} !^/__/
 RewriteRule ^ index.html [L]
 
 # 4. Security headers (compatible with Firebase signInWithPopup)

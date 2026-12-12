@@ -39,12 +39,13 @@ import {
 } from '../types/megabazzar';
 import {
   addDaysISO,
+  buildProductSlug,
   generateCode,
   getDaysRemaining,
+  getSafeMerchantPhone,
   isOfficialPlatformPhone,
   isSafeImageUrl,
   normalizeTransactionRef,
-  slugifyProduct,
   slugifyStore,
   validateStoreDescription,
 } from '../utils/format';
@@ -996,6 +997,59 @@ export async function adminApproveStoreWithTimeLimit(params: {
   }
 }
 
+export async function adminUpdateStoreContact(params: {
+  store: Store;
+  whatsapp: string;
+  contactPhone: string;
+}): Promise<void> {
+  const admin = auth.currentUser;
+  if (!admin) throw new Error('Sessão de administrador necessária.');
+
+  const cleanWhatsapp = params.whatsapp.trim().slice(0, 30);
+  const cleanPhone = (params.contactPhone.trim() || cleanWhatsapp).slice(0, 30);
+  const settings = await getPlatformSettings();
+
+  if (
+    isOfficialPlatformPhone(cleanWhatsapp, settings) ||
+    isOfficialPlatformPhone(cleanPhone, settings)
+  ) {
+    throw new Error(
+      'Este número pertence aos contactos oficiais de assinaturas da plataforma. Introduza o contacto próprio do comerciante.'
+    );
+  }
+
+  try {
+    const batch = writeBatch(db);
+    const nowTs = serverTimestamp();
+
+    batch.update(doc(db, 'stores', params.store.slug), {
+      whatsapp: cleanWhatsapp,
+      contactPhone: cleanPhone,
+      updatedAt: nowTs,
+    });
+
+    const mpSnap = await getDoc(doc(db, 'merchant_profiles', params.store.ownerId)).catch(() => null);
+    if (mpSnap?.exists()) {
+      batch.update(mpSnap.ref, {
+        phone: cleanWhatsapp || cleanPhone,
+        updatedAt: nowTs,
+      });
+    }
+
+    await batch.commit();
+
+    await writeAuditLog({
+      actorRole: 'SUPER_ADMIN',
+      action: 'ADMIN_FIX_STORE_CONTACT',
+      targetType: 'stores',
+      targetId: params.store.slug,
+      details: `Contacto da loja actualizado para WhatsApp "${cleanWhatsapp || '—'}" / Telefone "${cleanPhone || '—'}".`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `stores/${params.store.slug}`);
+  }
+}
+
 export async function checkAndSyncSubscriptionLifecycle(store: Store, sub: SubscriptionRecord | null): Promise<void> {
   if (!sub || sub.status !== 'ACTIVE' || !sub.expirationDate) return;
   const daysLeft = getDaysRemaining(sub.expirationDate);
@@ -1085,10 +1139,13 @@ export async function saveProduct(
 
   const productId = productInput.id || `prod_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const path = `products/${productId}`;
-  const baseSlug = slugifyProduct(productInput.name) || 'produto';
-  const shortSuffix = productId.slice(-5).toLowerCase().replace(/[^a-z0-9]/g, '') || 'mz';
-  const generatedSlug = `${baseSlug.slice(0, 72)}-${shortSuffix}`.replace(/^-+|-+$/g, '').slice(0, 120);
-  const resolvedSlug = productInput.slug && /^[a-z0-9-]+$/.test(productInput.slug) ? productInput.slug : generatedSlug;
+  const generatedSlug = buildProductSlug(productInput.name, productId);
+  const resolvedSlug =
+    productInput.name.trim().length > 0
+      ? generatedSlug
+      : productInput.slug && /^[a-z0-9-]+$/.test(productInput.slug)
+        ? productInput.slug
+        : generatedSlug;
 
   try {
     const now = serverTimestamp();
@@ -1302,7 +1359,7 @@ export async function checkoutMultiStoreOrders(params: {
         customerPhone: params.customerPhone.trim().slice(0, 30),
         storeId: group.store.slug,
         storeName: group.store.name.slice(0, 100),
-        storeWhatsapp: (group.store.whatsapp || '').slice(0, 30),
+        storeWhatsapp: getSafeMerchantPhone(group.store.whatsapp).slice(0, 30),
         merchantOwnerId: group.store.ownerId,
         itemsCount,
         subtotal,
@@ -1576,12 +1633,23 @@ export async function fetchPublicProductBySlugOrId(slugOrId: string): Promise<Pr
         return { id: byId.id, ...(byId.data() as Omit<Product, 'id'>) };
       }
     }
+    const lowerClean = clean.toLowerCase();
     const bySlugSnap = await getDocs(
-      query(collection(db, 'products'), where('slug', '==', clean.toLowerCase()), where('isActive', '==', true))
+      query(collection(db, 'products'), where('slug', '==', lowerClean), where('isActive', '==', true))
     );
     if (!bySlugSnap.empty) {
       const first = bySlugSnap.docs[0];
       return { id: first.id, ...(first.data() as Omit<Product, 'id'>) };
+    }
+    // Fallback for legacy products created before slug persistence
+    const activeSnap = await getDocs(
+      query(collection(db, 'products'), where('isActive', '==', true))
+    );
+    for (const d of activeSnap.docs) {
+      const item = { id: d.id, ...(d.data() as Omit<Product, 'id'>) };
+      if (buildProductSlug(item.name, item.id) === lowerClean) {
+        return item;
+      }
     }
     return null;
   } catch {

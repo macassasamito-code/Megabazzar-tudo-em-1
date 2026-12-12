@@ -830,6 +830,7 @@ export const MerchantRegisterPage: React.FC = () => {
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 {storeType === 'SERVICES' ? 'Descrição dos Serviços Prestados *' : 'Descrição da Loja *'}
               </label>
+              <span className="sr-only"> — </span>
               <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
                 {description.trim().length}/25+ car.
               </span>

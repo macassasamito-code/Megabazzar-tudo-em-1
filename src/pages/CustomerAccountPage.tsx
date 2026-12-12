@@ -37,6 +37,7 @@ import {
   exportReceiptPDF,
   formatDateTimeMZ,
   formatMZN,
+  getSafeMerchantPhone,
 } from '../utils/format';
 import { ProductCard } from '../components/ProductCard';
 
@@ -46,7 +47,7 @@ export const CustomerAccountPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as CustomerTab) || 'pedidos';
 
-  const { firebaseUser, profile } = useAuth();
+  const { firebaseUser, profile, platformSettings } = useAuth();
   const [tab, setTab] = useState<CustomerTab>(initialTab);
   const [orders, setOrders] = useState<Order[]>([]);
   const [favoriteProducts, setFavoriteProducts] = useState<Product[]>([]);
@@ -417,20 +418,26 @@ export const CustomerAccountPage: React.FC = () => {
                     Descarregar Recibo PDF
                   </button>
 
-                  {order.storeWhatsapp && (
-                    <a
-                      href={buildWhatsAppLink(
-                        order.storeWhatsapp,
-                        `Olá ${order.storeName}, sobre o pedido ${order.orderNumber} no MEGABAZZAR.`
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      WhatsApp da Loja
-                    </a>
-                  )}
+                  {(() => {
+                    const safeStoreWhatsapp = getSafeMerchantPhone(
+                      order.storeWhatsapp,
+                      platformSettings
+                    );
+                    return safeStoreWhatsapp ? (
+                      <a
+                        href={buildWhatsAppLink(
+                          safeStoreWhatsapp,
+                          `Olá ${order.storeName}, sobre o pedido ${order.orderNumber} no MEGABAZZAR.`
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[44px] transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        WhatsApp da Loja
+                      </a>
+                    ) : null;
+                  })()}
 
                   {order.paymentStatus === 'PENDING' &&
                     order.deliveryStatus !== 'CANCELLED' &&

@@ -474,7 +474,7 @@ export const STORE_OFFER_TYPE_LABELS: Record<StoreOfferType, string> = {
 };
 
 export function getServiceProfessionName(slug?: string): string {
-  if (!slug) return 'Serviços Gerais';
+  if (!slug) return 'Prestador de Serviços';
   return SERVICE_PROFESSIONS.find((p) => p.slug === slug)?.name || slug;
 }
 

@@ -80,25 +80,25 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
       </div>
 
       <div className="p-2.5 sm:p-4 flex-1 flex flex-col">
-        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug">
           <Link
             to={`/loja/${product.storeSlug}`}
-            className="font-semibold text-[#0B1F3A] dark:text-slate-200 hover:text-orange-600 dark:hover:text-orange-400 truncate"
+            className="font-semibold text-[#0B1F3A] dark:text-slate-200 hover:text-orange-600 dark:hover:text-orange-400 break-words"
           >
             {product.storeName}
           </Link>
           {isDigital ? (
             <span className="font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
-              · Digital
+              {' '}· Digital
             </span>
           ) : (
             categoryName && (
-              <span className="truncate hidden sm:inline">· {categoryName}</span>
+              <span className="hidden sm:inline">{' '}· {categoryName}</span>
             )
           )}
           {isDemo && (
             <span className="text-orange-600 dark:text-orange-400 font-medium shrink-0 hidden sm:inline">
-              · Exemplo
+              {' '}· Exemplo
             </span>
           )}
         </div>
@@ -124,13 +124,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
               </p>
               {hasDiscount && (
                 <span className="text-[10px] sm:text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                  -{discountPct}%
+                  {' '}-{discountPct}%
                 </span>
               )}
             </div>
             {hasDiscount && (
-              <p className="text-[10px] sm:text-xs text-slate-400 dark:text-slate-500 line-through tabular-nums mt-0.5">
-                {formatMZN(product.price)}
+              <p className="text-[10px] sm:text-xs text-slate-400 dark:text-slate-500 tabular-nums mt-0.5">
+                <span className="sr-only"> Antes: </span>
+                <del>{formatMZN(product.price)}</del>
               </p>
             )}
           </div>

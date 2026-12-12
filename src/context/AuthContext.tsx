@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import {
   createUserWithEmailAndPassword,
+  fetchSignInMethodsForEmail,
   getRedirectResult,
   onAuthStateChanged,
   sendEmailVerification,
@@ -368,10 +369,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signInWithEmail = async (email: string, password: string) => {
-    const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-    if (!cred.user.emailVerified) {
-      await signOut(auth);
-      throw new Error('AUTH_EMAIL_NOT_VERIFIED');
+    const cleanEmail = email.trim();
+    try {
+      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      if (!cred.user.emailVerified) {
+        await signOut(auth);
+        throw new Error('AUTH_EMAIL_NOT_VERIFIED');
+      }
+    } catch (error: unknown) {
+      const code = (error as { code?: string })?.code || '';
+      if (code === 'auth/account-exists-with-different-credential') {
+        throw new Error('AUTH_GOOGLE_ONLY_ACCOUNT');
+      }
+      if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        try {
+          const methods = await fetchSignInMethodsForEmail(auth, cleanEmail);
+          if (methods.includes('google.com') && !methods.includes('password')) {
+            throw new Error('AUTH_GOOGLE_ONLY_ACCOUNT');
+          }
+        } catch (innerErr) {
+          if (innerErr instanceof Error && innerErr.message === 'AUTH_GOOGLE_ONLY_ACCOUNT') {
+            throw innerErr;
+          }
+        }
+      }
+      throw error;
     }
   };
 

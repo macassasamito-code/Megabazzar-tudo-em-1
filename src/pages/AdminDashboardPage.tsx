@@ -22,6 +22,7 @@ import {
   FileText,
   LayoutDashboard,
   MessageSquareText,
+  Phone,
   Plus,
   RefreshCw,
   Search,
@@ -51,6 +52,7 @@ import {
   adminApproveStoreWithTimeLimit,
   adminApproveSubscriptionSubmission,
   adminExtendSubscriptionManually,
+  adminUpdateStoreContact,
   adminUpdateStoreStatus,
   adminUpdateSubmissionStatus,
   savePlatformSettings,
@@ -137,6 +139,13 @@ export const AdminDashboardPage: React.FC = () => {
   const [limitPlanType, setLimitPlanType] = useState<SubscriptionPlanType>('TRIAL');
   const [limitReason, setLimitReason] = useState('');
   const [processingStoreAction, setProcessingStoreAction] = useState(false);
+
+  // Admin Store Contact Repair state
+  const [editingContactStore, setEditingContactStore] = useState<Store | null>(null);
+  const [editStoreWhatsapp, setEditStoreWhatsapp] = useState('');
+  const [editStoreContactPhone, setEditStoreContactPhone] = useState('');
+  const [savingStoreContact, setSavingStoreContact] = useState(false);
+  const [editStoreContactError, setEditStoreContactError] = useState<string | null>(null);
 
   // Financial Filters
   const [finMerchant, setFinMerchant] = useState('ALL');
@@ -1550,6 +1559,30 @@ export const AdminDashboardPage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => {
+                                  setEditingContactStore(st);
+                                  setEditStoreWhatsapp(
+                                    isOfficialPlatformPhone(st.whatsapp, platformSettings)
+                                      ? ''
+                                      : st.whatsapp || ''
+                                  );
+                                  setEditStoreContactPhone(
+                                    isOfficialPlatformPhone(st.contactPhone, platformSettings)
+                                      ? ''
+                                      : st.contactPhone || ''
+                                  );
+                                  setEditStoreContactError(null);
+                                }}
+                                className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold ${
+                                  usesOfficialPhone
+                                    ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                                    : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                Editar Contacto
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
                                   setLimitTargetStore(st);
                                   setLimitPlanType(subRec?.planType || 'TRIAL');
                                   setLimitDays(
@@ -2127,6 +2160,117 @@ export const AdminDashboardPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Store Contact Repair Modal */}
+      {editingContactStore && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4"
+          onClick={() => !savingStoreContact && setEditingContactStore(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Phone className="w-4 h-4 text-orange-500" />
+                  Editar Contacto da Loja
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {editingContactStore.name} (/loja/{editingContactStore.slug})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingContactStore(null)}
+                disabled={savingStoreContact}
+                className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {editStoreContactError && (
+              <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 text-xs text-red-700 dark:text-red-300">
+                {editStoreContactError}
+              </div>
+            )}
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setEditStoreContactError(null);
+                setSavingStoreContact(true);
+                try {
+                  await adminUpdateStoreContact({
+                    store: editingContactStore,
+                    whatsapp: editStoreWhatsapp,
+                    contactPhone: editStoreContactPhone,
+                  });
+                  await loadAllAdminData();
+                  showToast(`Contacto da loja ${editingContactStore.name} actualizado.`);
+                  setEditingContactStore(null);
+                } catch (err) {
+                  setEditStoreContactError(
+                    err instanceof Error ? err.message : 'Não foi possível actualizar o contacto.'
+                  );
+                } finally {
+                  setSavingStoreContact(false);
+                }
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  WhatsApp da Loja (próprio do comerciante)
+                </label>
+                <input
+                  type="text"
+                  value={editStoreWhatsapp}
+                  onChange={(e) => setEditStoreWhatsapp(e.target.value)}
+                  placeholder="Ex.: 84xxxxxxx ou +25884xxxxxxx"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono min-h-[44px]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Telefone de Chamadas da Loja
+                </label>
+                <input
+                  type="text"
+                  value={editStoreContactPhone}
+                  onChange={(e) => setEditStoreContactPhone(e.target.value)}
+                  placeholder="Ex.: 84xxxxxxx"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono min-h-[44px]"
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Os números oficiais da plataforma ({platformSettings.officialContact1} /{' '}
+                {platformSettings.officialContact2}) nunca podem ser atribuídos a lojas de
+                comerciantes.
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingContactStore(null)}
+                  disabled={savingStoreContact}
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 min-h-[44px]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingStoreContact}
+                  className="px-4 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-xs font-semibold min-h-[44px] disabled:opacity-60"
+                >
+                  {savingStoreContact ? 'A guardar...' : 'Guardar Contacto'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Screenshot Zoom Lightbox */}
       {zoomedScreenshot && (

@@ -4,8 +4,11 @@ import { doc, getDocFromServer, getFirestore, initializeFirestore, type Firestor
 import firebaseConfig from '../firebase-applet-config.json';
 
 const CUSTOM_PRODUCTION_AUTH_DOMAIN = 'megabazzartudoem1.incluarte.online';
+const useCustomAuthDomain = import.meta.env.VITE_USE_CUSTOM_AUTH_DOMAIN === 'true';
 const resolvedAuthDomain =
-  typeof window !== 'undefined' && window.location.hostname === CUSTOM_PRODUCTION_AUTH_DOMAIN
+  useCustomAuthDomain &&
+  typeof window !== 'undefined' &&
+  window.location.hostname === CUSTOM_PRODUCTION_AUTH_DOMAIN
     ? CUSTOM_PRODUCTION_AUTH_DOMAIN
     : import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain;
 

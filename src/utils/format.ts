@@ -88,9 +88,25 @@ export function slugifyProduct(input: string): string {
     .slice(0, 72);
 }
 
-export function getProductSlugOrId(product: { id: string; slug?: string | null }): string {
-  const s = product.slug?.trim();
-  return s && s.length >= 2 ? s : product.id;
+export function buildProductSlug(name: string, id: string): string {
+  const baseSlug = slugifyProduct(name) || 'produto';
+  const shortSuffix = id.slice(-5).toLowerCase().replace(/[^a-z0-9]/g, '') || 'mz';
+  return `${baseSlug.slice(0, 72)}-${shortSuffix}`.replace(/^-+|-+$/g, '').slice(0, 120);
+}
+
+export function getProductSlugOrId(product: {
+  id: string;
+  slug?: string | null;
+  name?: string | null;
+}): string {
+  const s = product.slug?.trim().toLowerCase();
+  if (s && s.length >= 2 && /^[a-z0-9-]+$/.test(s) && s !== product.id.toLowerCase()) {
+    return s;
+  }
+  if (product.name && product.name.trim().length >= 2) {
+    return buildProductSlug(product.name, product.id);
+  }
+  return product.id;
 }
 
 export function normalizeMzDigits(phone?: string | null): string {
@@ -117,6 +133,16 @@ export function isOfficialPlatformPhone(
       .filter((c) => c.length >= 7)
   );
   return officialSet.has(norm);
+}
+
+export function getSafeMerchantPhone(
+  phone?: string | null,
+  settings?: { officialContact1?: string; officialContact2?: string } | null
+): string {
+  const clean = (phone || '').trim();
+  if (!clean) return '';
+  if (isOfficialPlatformPhone(clean, settings)) return '';
+  return clean;
 }
 
 export function validateStoreDescription(raw?: string | null): { valid: boolean; reason?: string } {

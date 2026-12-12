@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { doc, getDoc } from 'firebase/firestore';
 import {
   ArrowLeft,
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Heart,
   LayoutDashboard,
@@ -15,6 +16,9 @@ import {
   ShieldCheck,
   ShoppingCart,
   Store as StoreIcon,
+  X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -30,18 +34,27 @@ import {
   INCLUCOMERCE_STORE,
   type DemoProduct,
 } from '../data/inclucomerceDemo';
-import { buildWhatsAppLink, formatMZN, isSafeImageUrl } from '../utils/format';
+import {
+  buildWhatsAppLink,
+  formatMZN,
+  getProductSlugOrId,
+  getSafeMerchantPhone,
+  isSafeImageUrl,
+} from '../utils/format';
 import { ProductCard } from '../components/ProductCard';
 
 export const ProductDetailPage: React.FC = () => {
   const { productId } = useParams<{ productId: string }>();
+  const navigate = useNavigate();
   const { addToCart } = useCart();
-  const { firebaseUser, profile, toggleFavoriteProduct } = useAuth();
+  const { firebaseUser, profile, toggleFavoriteProduct, platformSettings } = useAuth();
 
   const [product, setProduct] = useState<Product | DemoProduct | null>(null);
   const [store, setStore] = useState<Store | null>(null);
   const [moreFromStore, setMoreFromStore] = useState<Product[]>([]);
   const [selectedImage, setSelectedImage] = useState(0);
+  const [zoomModalOpen, setZoomModalOpen] = useState(false);
+  const [isZoomed2x, setIsZoomed2x] = useState(false);
   const [selectedVariation, setSelectedVariation] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -55,6 +68,8 @@ export const ProductDetailPage: React.FC = () => {
     async function load() {
       setLoading(true);
       setSelectedImage(0);
+      setZoomModalOpen(false);
+      setIsZoomed2x(false);
       setQuantity(1);
       setMoreFromStore([]);
 
@@ -73,6 +88,10 @@ export const ProductDetailPage: React.FC = () => {
         if (!active || !p) {
           setProduct(null);
           return;
+        }
+        const canonicalSlug = getProductSlugOrId(p);
+        if (canonicalSlug && productId !== canonicalSlug) {
+          navigate(`/produto/${canonicalSlug}`, { replace: true });
         }
         setProduct(p);
         setSelectedVariation(p.variations?.[0] || '');
@@ -96,7 +115,19 @@ export const ProductDetailPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [productId]);
+  }, [productId, navigate]);
+
+  useEffect(() => {
+    if (!zoomModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setZoomModalOpen(false);
+        setIsZoomed2x(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zoomModalOpen]);
 
   if (loading) {
     return (
@@ -189,14 +220,60 @@ export const ProductDetailPage: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
           {/* 1. Gallery */}
           <div className="lg:col-span-7 lg:col-start-1 lg:row-start-1 space-y-3">
-            <div className="aspect-[4/3] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden flex items-center justify-center">
+            <div className="relative aspect-[4/3] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden flex items-center justify-center group">
               {images[selectedImage] ? (
-                <img
-                  src={images[selectedImage]}
-                  alt={product.name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsZoomed2x(false);
+                      setZoomModalOpen(true);
+                    }}
+                    aria-label={`Ampliar imagem de ${product.name}`}
+                    className="w-full h-full block cursor-zoom-in focus:outline-none"
+                  >
+                    <img
+                      src={images[selectedImage]}
+                      alt={product.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsZoomed2x(false);
+                      setZoomModalOpen(true);
+                    }}
+                    aria-label="Ampliar foto do produto"
+                    className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/75 hover:bg-slate-900 text-white text-xs font-semibold backdrop-blur-sm min-h-[44px] transition-colors"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                    Ampliar
+                  </button>
+                  {images.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Imagem anterior"
+                        onClick={() =>
+                          setSelectedImage((idx) => (idx - 1 + images.length) % images.length)
+                        }
+                        className="absolute left-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/90 dark:bg-slate-900/90 hover:bg-white text-slate-900 dark:text-white flex items-center justify-center shadow-md transition-colors"
+                      >
+                        <ChevronLeft className="w-5 h-5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Próxima imagem"
+                        onClick={() => setSelectedImage((idx) => (idx + 1) % images.length)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/90 dark:bg-slate-900/90 hover:bg-white text-slate-900 dark:text-white flex items-center justify-center shadow-md transition-colors"
+                      >
+                        <ChevronRight className="w-5 h-5" />
+                      </button>
+                    </>
+                  )}
+                </>
               ) : (
                 <div className="w-full h-full bg-gradient-to-br from-[#0B1F3A] via-[#152D4F] to-[#1E3A5F] text-center p-8 text-white flex flex-col items-center justify-center">
                   {isDigital ? (
@@ -269,13 +346,14 @@ export const ProductDetailPage: React.FC = () => {
               </div>
             )}
 
-            <div className="flex items-baseline gap-3">
+            <div className="flex items-baseline gap-3 flex-wrap">
               <span className="font-display text-3xl font-bold text-[#0B1F3A] dark:text-white tabular-nums">
                 {formatMZN(activePrice)}
               </span>
               {hasDiscount && (
-                <span className="text-base text-slate-400 dark:text-slate-500 line-through tabular-nums">
-                  {formatMZN(product.price)}
+                <span className="text-base text-slate-400 dark:text-slate-500 tabular-nums">
+                  <span className="sr-only"> Antes: </span>
+                  <del>{formatMZN(product.price)}</del>
                 </span>
               )}
             </div>
@@ -379,20 +457,25 @@ export const ProductDetailPage: React.FC = () => {
                 </span>
               </div>
 
-              {store?.whatsapp && (
-                <a
-                  href={buildWhatsAppLink(
-                    store.whatsapp,
-                    `Olá ${store.name}, tenho interesse no produto "${product.name}" (${formatMZN(activePrice)}) no MEGABAZZAR.`
-                  )}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-emerald-600 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-sm font-semibold transition-colors min-h-[44px]"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  Contactar Comerciante via WhatsApp
-                </a>
-              )}
+              {(() => {
+                const safeStoreWhatsapp = isDemo
+                  ? store?.whatsapp || ''
+                  : getSafeMerchantPhone(store?.whatsapp, platformSettings);
+                return safeStoreWhatsapp ? (
+                  <a
+                    href={buildWhatsAppLink(
+                      safeStoreWhatsapp,
+                      `Olá ${store?.name || product.storeName}, tenho interesse no produto "${product.name}" (${formatMZN(activePrice)}) no MEGABAZZAR.`
+                    )}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-emerald-600 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-sm font-semibold transition-colors min-h-[44px]"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    Contactar Comerciante via WhatsApp
+                  </a>
+                ) : null;
+              })()}
 
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 flex items-start gap-2.5">
                 <ShieldCheck className="w-4 h-4 text-[#0B1F3A] dark:text-orange-400 shrink-0 mt-0.5" />
@@ -466,6 +549,124 @@ export const ProductDetailPage: React.FC = () => {
             })}
           </div>
         </section>
+      )}
+
+      {/* Fullscreen Product Gallery Zoom Lightbox */}
+      {zoomModalOpen && images[selectedImage] && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Galeria ampliada de ${product.name}`}
+          className="fixed inset-0 z-50 bg-slate-950/90 flex flex-col justify-between p-4 sm:p-6"
+          onClick={() => {
+            setZoomModalOpen(false);
+            setIsZoomed2x(false);
+          }}
+        >
+          <div
+            className="flex items-center justify-between gap-3 text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-sm font-semibold truncate">
+              {product.name}{' '}
+              <span className="text-slate-400 font-mono text-xs">
+                ({selectedImage + 1}/{images.length})
+              </span>
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsZoomed2x((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold min-h-[44px]"
+              >
+                {isZoomed2x ? (
+                  <>
+                    <ZoomOut className="w-4 h-4" />
+                    Reduzir (1x)
+                  </>
+                ) : (
+                  <>
+                    <ZoomIn className="w-4 h-4" />
+                    Zoom (2x)
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="Fechar ampliação"
+                onClick={() => {
+                  setZoomModalOpen(false);
+                  setIsZoomed2x(false);
+                }}
+                className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="relative flex-1 flex items-center justify-center overflow-auto my-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={images[selectedImage]}
+              alt={product.name}
+              referrerPolicy="no-referrer"
+              onClick={() => setIsZoomed2x((v) => !v)}
+              className={`max-h-[75vh] max-w-full rounded-xl object-contain transition-transform duration-200 cursor-zoom-in ${
+                isZoomed2x ? 'scale-150 sm:scale-200 cursor-zoom-out' : 'scale-100'
+              }`}
+            />
+            {images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Imagem anterior"
+                  onClick={() =>
+                    setSelectedImage((idx) => (idx - 1 + images.length) % images.length)
+                  }
+                  className="fixed left-3 sm:left-6 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/90 text-slate-900 flex items-center justify-center shadow-lg hover:bg-white"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Próxima imagem"
+                  onClick={() => setSelectedImage((idx) => (idx + 1) % images.length)}
+                  className="fixed right-3 sm:right-6 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/90 text-slate-900 flex items-center justify-center shadow-lg hover:bg-white"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {images.length > 1 && (
+            <div
+              className="flex items-center justify-center gap-2 overflow-x-auto pb-1"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {images.map((img, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setSelectedImage(idx)}
+                  className={`w-14 h-14 rounded-lg overflow-hidden border-2 shrink-0 ${
+                    selectedImage === idx ? 'border-orange-500' : 'border-white/25'
+                  }`}
+                >
+                  <img
+                    src={img}
+                    alt={`${product.name} miniatura ${idx + 1}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

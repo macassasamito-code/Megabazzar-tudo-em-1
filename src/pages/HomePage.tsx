@@ -41,6 +41,7 @@ import {
   buildWhatsAppLink,
   formatMZN,
   getCanonicalStoreBadge,
+  getSafeMerchantPhone,
   isSafeImageUrl,
   sanitizePublicStoreDescription,
 } from '../utils/format';
@@ -380,7 +381,7 @@ export const HomePage: React.FC = () => {
               <div className="absolute bottom-3 left-5 right-5 flex items-end justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold text-orange-300">
-                    Loja Modelo Interactiva · Maputo
+                    Loja Modelo · Maputo
                   </p>
                   <h2 className="font-display text-2xl font-bold text-white">Inclucomerce</h2>
                 </div>
@@ -662,6 +663,7 @@ export const HomePage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {serviceProviders.map((provider) => {
               const profLabel = getServiceProfessionName(provider.serviceCategory);
+              const demo = isDemoStoreSlug(provider.slug);
               return (
                 <div
                   key={provider.slug}
@@ -706,15 +708,19 @@ export const HomePage: React.FC = () => {
                       >
                         Ver Portfólio →
                       </Link>
-                      {provider.whatsapp && (
+                      {(demo
+                        ? provider.whatsapp
+                        : getSafeMerchantPhone(provider.whatsapp, platformSettings)) && (
                         <a
                           href={buildWhatsAppLink(
-                            provider.whatsapp,
+                            demo
+                              ? provider.whatsapp!
+                              : getSafeMerchantPhone(provider.whatsapp, platformSettings),
                             `Olá ${provider.name}, vi o teu perfil de ${profLabel} no MEGABAZZAR.`
                           )}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300"
+                          className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 py-1"
                         >
                           <MessageCircle className="w-3.5 h-3.5" />
                           WhatsApp

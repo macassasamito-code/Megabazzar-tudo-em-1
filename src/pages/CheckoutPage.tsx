@@ -32,7 +32,7 @@ import {
   INCLUCOMERCE_STORE,
   isDemoStoreSlug,
 } from '../data/inclucomerceDemo';
-import { formatMZN } from '../utils/format';
+import { formatMZN, getSafeMerchantPhone } from '../utils/format';
 
 interface PerStoreCheckoutState {
   deliveryMethod: DeliveryMethod;
@@ -63,7 +63,7 @@ function readCheckoutDraft(): CheckoutDraft {
 }
 
 export const CheckoutPage: React.FC = () => {
-  const { firebaseUser, profile, signInWithGoogle } = useAuth();
+  const { firebaseUser, profile, signInWithGoogle, platformSettings } = useAuth();
   const { groupedByStore, clearCart } = useCart();
 
   const initialDraft = readCheckoutDraft();
@@ -228,7 +228,15 @@ export const CheckoutPage: React.FC = () => {
 
   const getMerchantNumber = (storeId: string, method: OrderPaymentMethod): string => {
     const acc = accountMap[storeId];
-    if (!acc) return storeMap[storeId]?.whatsapp || storeMap[storeId]?.contactPhone || '';
+    if (!acc) {
+      const store = storeMap[storeId];
+      if (!store) return '';
+      if (isDemoStoreSlug(storeId)) return store.whatsapp || store.contactPhone || '';
+      return (
+        getSafeMerchantPhone(store.whatsapp, platformSettings) ||
+        getSafeMerchantPhone(store.contactPhone, platformSettings)
+      );
+    }
     if (method === 'M-Pesa') return acc.mpesaNumber || '';
     if (method === 'e-Mola') return acc.emolaNumber || '';
     if (method === 'mKesh') return acc.mkeshNumber || '';
@@ -277,12 +285,16 @@ export const CheckoutPage: React.FC = () => {
     }
   };
 
-  const grandTotal = groupedByStore.reduce((sum, group) => {
+  const productsSubtotal = groupedByStore.reduce((sum, group) => sum + group.subtotal, 0);
+
+  const totalDeliveryFee = groupedByStore.reduce((sum, group) => {
     const st = perStoreState[group.storeId];
     const store = storeMap[group.storeId];
     const fee = st?.deliveryMethod === 'LOCAL_DELIVERY' ? Number(store?.deliveryFee || 0) : 0;
-    return sum + group.subtotal + fee;
+    return sum + fee;
   }, 0);
+
+  const grandTotal = productsSubtotal + totalDeliveryFee;
 
   const hasOnlyDemoGroups =
     groupedByStore.length > 0 && groupedByStore.every((g) => isDemoStoreSlug(g.storeId));
@@ -754,7 +766,7 @@ export const CheckoutPage: React.FC = () => {
                           key={method}
                           type="button"
                           onClick={() => updateStoreField({ paymentMethod: method })}
-                          className={`py-2.5 px-3 rounded-lg border text-xs font-semibold transition-colors ${
+                          className={`py-2.5 px-3 rounded-lg border text-xs font-semibold min-h-[44px] transition-colors ${
                             st.paymentMethod === method
                               ? 'border-orange-500 bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300'
                               : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -768,14 +780,14 @@ export const CheckoutPage: React.FC = () => {
 
                   {st.paymentMethod !== 'Pagamento na Entrega' && (
                     <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
                           <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                             Conta {st.paymentMethod} verificada do comerciante
                           </p>
                           {merchantNumber ? (
                             <>
-                              <p className="mt-1 font-mono text-lg font-bold text-[#0B1F3A] dark:text-slate-100">
+                              <p className="mt-1 font-mono text-lg font-bold text-[#0B1F3A] dark:text-slate-100 break-all">
                                 {merchantNumber}
                               </p>
                               <p className="text-xs text-slate-600 dark:text-slate-300">
@@ -783,11 +795,17 @@ export const CheckoutPage: React.FC = () => {
                               </p>
                             </>
                           ) : (
-                            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                              O comerciante ainda não cadastrou número {st.paymentMethod} separado.
-                              Confirme via WhatsApp ({store?.whatsapp}) ou escolha Pagamento na
-                              Entrega.
-                            </p>
+                            (() => {
+                              const safeFallbackWhatsapp = isDemoStoreSlug(group.storeId)
+                                ? store?.whatsapp || ''
+                                : getSafeMerchantPhone(store?.whatsapp, platformSettings);
+                              return (
+                                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                  O comerciante ainda não cadastrou número {st.paymentMethod} separado.
+                                  Confirme via WhatsApp{safeFallbackWhatsapp ? ` (${safeFallbackWhatsapp})` : ''} ou escolha Pagamento na Entrega.
+                                </p>
+                              );
+                            })()
                           )}
                         </div>
                         {merchantNumber && (
@@ -796,7 +814,7 @@ export const CheckoutPage: React.FC = () => {
                             onClick={() =>
                               void handleCopy(merchantNumber, `${group.storeId}_${st.paymentMethod}`)
                             }
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-colors"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 min-h-[44px] transition-colors"
                           >
                             {copiedKey === `${group.storeId}_${st.paymentMethod}` ? (
                               <>
@@ -819,12 +837,12 @@ export const CheckoutPage: React.FC = () => {
                             {formatMZN(storeTotal)}
                           </strong>{' '}
                           directamente para o comerciante ou experimente o fluxo passo a passo no
-                          simulador interactivo.
+                          simulador de pagamento.
                         </p>
                         <button
                           type="button"
                           onClick={() => setSimulatorStoreId(group.storeId)}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B1F3A] hover:bg-[#112C52] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1F3A] hover:bg-[#112C52] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs font-semibold whitespace-nowrap shrink-0 min-h-[44px] transition-colors"
                         >
                           <Smartphone className="w-3.5 h-3.5" />
                           Simular {st.paymentMethod}
@@ -837,7 +855,7 @@ export const CheckoutPage: React.FC = () => {
                           value={st.paymentReference}
                           onChange={(e) => updateStoreField({ paymentReference: e.target.value })}
                           placeholder="Referência da transacção (opcional)"
-                          className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs font-mono focus:outline-none focus:border-orange-500"
+                          className="px-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs font-mono min-h-[44px] focus:outline-none focus:border-orange-500"
                         />
                         <input
                           type="text"
@@ -846,7 +864,7 @@ export const CheckoutPage: React.FC = () => {
                             updateStoreField({ paymentConfirmationMessage: e.target.value })
                           }
                           placeholder="Mensagem de confirmação (opcional)"
-                          className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs focus:outline-none focus:border-orange-500"
+                          className="px-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs min-h-[44px] focus:outline-none focus:border-orange-500"
                         />
                       </div>
                     </div>
@@ -891,21 +909,41 @@ export const CheckoutPage: React.FC = () => {
                       </div>
                     ))}
                     <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400">
-                      <span>Entrega</span>
-                      <span className="font-mono tabular-nums">{formatMZN(fee)}</span>
+                      <span>
+                        {st?.deliveryMethod === 'LOCAL_DELIVERY'
+                          ? 'Entrega local'
+                          : 'Levantamento na loja (Gratuito)'}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {fee > 0 ? formatMZN(fee) : 'Gratuito'}
+                      </span>
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                Total Geral
-              </span>
-              <span className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 tabular-nums">
-                {formatMZN(grandTotal)}
-              </span>
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+                <span>Subtotal dos produtos</span>
+                <span className="font-mono font-medium tabular-nums">
+                  {formatMZN(productsSubtotal)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+                <span>Taxa de entrega</span>
+                <span className="font-mono font-medium tabular-nums">
+                  {totalDeliveryFee > 0 ? formatMZN(totalDeliveryFee) : 'Gratuito'}
+                </span>
+              </div>
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                  Total Geral
+                </span>
+                <span className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 tabular-nums">
+                  {formatMZN(grandTotal)}
+                </span>
+              </div>
             </div>
 
             <div className="p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900/60 text-xs text-emerald-800 dark:text-emerald-300 flex items-start gap-2">

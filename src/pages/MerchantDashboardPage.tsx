@@ -441,12 +441,8 @@ export const MerchantDashboardPage: React.FC = () => {
         .split(',')
         .map((v) => v.trim())
         .filter(Boolean);
-      const existingProd = editingProductId
-        ? products.find((item) => item.id === editingProductId)
-        : undefined;
       await saveProduct(merchantStore, {
         id: editingProductId || undefined,
-        slug: existingProd?.slug,
         name: pName,
         description: pDesc,
         categoryId: pCat,

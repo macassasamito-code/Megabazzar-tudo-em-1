@@ -157,7 +157,7 @@ export const DemoMerchantPanelPage: React.FC = () => {
       storeName: INCLUCOMERCE_STORE.name,
       ownerId: INCLUCOMERCE_STORE.ownerId,
       name: newName.trim(),
-      description: 'Produto adicionado na demonstração interactiva do painel Inclucomerce.',
+      description: 'Produto adicionado na demonstração do painel Inclucomerce.',
       categoryId: catMap[newSubcat],
       productType: newSubcat === 'digitais' ? 'DIGITAL' : 'PHYSICAL',
       digitalFormat: newSubcat === 'digitais' ? 'E-Book (PDF / EPUB)' : undefined,
@@ -173,7 +173,7 @@ export const DemoMerchantPanelPage: React.FC = () => {
       isFeatured: false,
       salesCount: 0,
       isDemo: true,
-      specs: ['Produto de teste interactivo'],
+      specs: ['Produto de teste exemplo'],
     };
 
     setProducts((prev) => [created, ...prev]);
@@ -191,8 +191,8 @@ export const DemoMerchantPanelPage: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Eye className="w-4 h-4 text-orange-400 shrink-0" />
-            <p className="text-xs sm:text-sm text-slate-200 truncate">
-              Modo Demonstração Interactiva ·{' '}
+            <p className="text-xs sm:text-sm text-slate-200">
+              Modo Demonstração ·{' '}
               <strong className="text-white">Painel da Loja Inclucomerce</strong> (dados fictícios
               para pré-visualização)
             </p>
@@ -436,7 +436,7 @@ export const DemoMerchantPanelPage: React.FC = () => {
                             <div className="min-w-0 flex-1">
                               <p
                                 title={item.name}
-                                className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug"
+                                className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words"
                               >
                                 {item.name}
                               </p>
@@ -662,7 +662,7 @@ export const DemoMerchantPanelPage: React.FC = () => {
                               <div className="min-w-0">
                                 <p
                                   title={p.name}
-                                  className="font-semibold text-slate-900 dark:text-slate-100 line-clamp-2 max-w-xs leading-snug"
+                                  className="font-semibold text-slate-900 dark:text-slate-100 max-w-xs leading-snug break-words"
                                 >
                                   {p.name}
                                 </p>

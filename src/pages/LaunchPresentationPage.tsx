@@ -73,9 +73,11 @@ export const LaunchPresentationPage: React.FC = () => {
             <span className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/10">
               {formatMZN(platformSettings.monthlyPrice)} mensal
             </span>
+            <span className="sr-only"> · </span>
             <span className="px-4 py-2.5 rounded-xl bg-orange-500 font-bold">
               {formatMZN(platformSettings.quarterlyPrice)} trimestral
             </span>
+            <span className="sr-only"> · </span>
             <span className="px-4 py-2.5 rounded-xl bg-emerald-600 font-bold">
               0% de comissão
             </span>

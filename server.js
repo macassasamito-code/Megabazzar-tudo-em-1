@@ -16,12 +16,29 @@ const distDir = path.join(__dirname, 'dist');
 const indexHtmlPath = path.join(distDir, 'index.html');
 const viteConfigPath = path.join(__dirname, 'vite.config.ts');
 const viteBinPath = path.join(__dirname, 'node_modules', 'vite', 'bin', 'vite.js');
+const firebaseConfigPath = path.join(__dirname, 'firebase-applet-config.json');
+
+function resolveFirebaseAuthTargetHost() {
+  if (process.env.FIREBASE_AUTH_DOMAIN) {
+    return process.env.FIREBASE_AUTH_DOMAIN;
+  }
+  try {
+    const raw = fs.readFileSync(firebaseConfigPath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed?.authDomain) return String(parsed.authDomain);
+  } catch {
+    // Fallback below
+  }
+  return 'natural-buckeye-wtvkm.firebaseapp.com';
+}
+
+const firebaseAuthTargetHost = resolveFirebaseAuthTargetHost();
 
 let buildPromise = null;
 let lastBuildError = null;
 
 // Hostinger/Passenger daemon containers can expose an invalid fd 0 where accessing process.stdin
-// inside `import 'node:process'` throws `Error: open EEXIST` on `new Socket({ fd: 0 })`.
+// inside `import 'node:process'` throws `Error: open EEXIST` on `new Socket({ fd 0 })`.
 function ensureSafeStdio() {
   try {
     void process.stdin;
@@ -138,6 +155,66 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   next();
+});
+
+// Reverse proxy for Firebase Auth handler & Firebase SDK reserved paths (/__/auth/**, /__/firebase/**)
+app.use(['/__/auth', '/__/firebase'], async (req, res) => {
+  try {
+    const targetUrl = `https://${firebaseAuthTargetHost}${req.originalUrl}`;
+    const headers = {};
+    for (const [key, value] of Object.entries(req.headers)) {
+      const lower = key.toLowerCase();
+      if (
+        lower === 'host' ||
+        lower === 'connection' ||
+        lower === 'content-length' ||
+        value === undefined
+      ) {
+        continue;
+      }
+      headers[key] = Array.isArray(value) ? value.join(', ') : value;
+    }
+
+    let body;
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const chunks = [];
+      for await (const chunk of req) {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+      }
+      if (chunks.length > 0) {
+        body = Buffer.concat(chunks);
+      }
+    }
+
+    const upstream = await fetch(targetUrl, {
+      method: req.method,
+      headers,
+      body,
+      redirect: 'manual',
+    });
+
+    res.status(upstream.status);
+    upstream.headers.forEach((value, key) => {
+      const lower = key.toLowerCase();
+      if (lower === 'transfer-encoding' || lower === 'content-encoding' || lower === 'connection') {
+        return;
+      }
+      res.setHeader(key, value);
+    });
+
+    if (typeof upstream.headers.getSetCookie === 'function') {
+      const cookies = upstream.headers.getSetCookie();
+      if (cookies.length > 0) {
+        res.setHeader('set-cookie', cookies);
+      }
+    }
+
+    const arrayBuffer = await upstream.arrayBuffer();
+    res.send(Buffer.from(arrayBuffer));
+  } catch (err) {
+    console.error('Erro no proxy /__/auth:', err);
+    res.status(502).type('text/plain; charset=utf-8').send('Erro ao ligar ao serviço de autenticação.');
+  }
 });
 
 // Health check endpoint for Hostinger / container readiness probes

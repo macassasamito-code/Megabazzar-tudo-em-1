@@ -67,8 +67,9 @@ Para que o **Login em 1 Clique com Google** e o acesso de clientes, comerciantes
 
 1. Aceda à **Consola Firebase** do projecto `natural-buckeye-wtvkm`.
 2. Vá a **Authentication → Settings → Authorized domains**.
-3. Clique em **Add domain** e adicione o seu domínio da Hostinger (ex.: `megabazzar.co.mz` e `www.megabazzar.co.mz`, ou o subdomínio temporário `.hostingersite.com`).
+3. Clique em **Add domain** e adicione o seu domínio da Hostinger (`megabazzartudoem1.incluarte.online` ou o seu domínio próprio).
 4. Active o certificado **SSL (HTTPS)** no hPanel da Hostinger (gratuito via Let's Encrypt).
+5. Por padrão, o `src/firebase.ts` usa `natural-buckeye-wtvkm.firebaseapp.com` como `authDomain` para que o pop-up do Google funcione imediatamente em alojamento estático (`public_html`) sem cair na página 404. Se estiver a correr via Node (`server.js`), o servidor já inclui proxy para `/__/auth/**` e `/__/firebase/**`; caso queira usar o domínio próprio também como `authDomain`, defina `VITE_USE_CUSTOM_AUTH_DOMAIN=true` antes do build e confirme `https://SEU_DOMINIO/__/auth/handler` nos URIs de redireccionamento do cliente OAuth na Google Cloud.
 
 ---
 

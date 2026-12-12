@@ -56,6 +56,7 @@ import {
   formatDateMZ,
   formatMZN,
   getCanonicalStoreBadge,
+  getSafeMerchantPhone,
   isSafeImageUrl,
   sanitizePublicStoreDescription,
 } from '../utils/format';
@@ -64,7 +65,7 @@ import { StoreBannerFallback, StoreLogoFallback } from '../components/StoreMedia
 
 export const StorefrontPage: React.FC = () => {
   const { storeSlug } = useParams<{ storeSlug: string }>();
-  const { firebaseUser, profile, merchantStore, isAdmin } = useAuth();
+  const { firebaseUser, profile, merchantStore, isAdmin, platformSettings } = useAuth();
 
   const [store, setStore] = useState<Store | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -374,29 +375,41 @@ export const StorefrontPage: React.FC = () => {
                   Painel Exemplo
                 </Link>
               )}
-              {store.whatsapp && (
-                <a
-                  href={buildWhatsAppLink(
-                    store.whatsapp,
-                    `Olá ${store.name}, vi a vossa loja no MEGABAZZAR.`
-                  )}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors min-h-[44px]"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  WhatsApp
-                </a>
-              )}
-              {store.contactPhone && (
-                <a
-                  href={`tel:${store.contactPhone}`}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-sm font-medium min-h-[44px]"
-                >
-                  <Phone className="w-4 h-4" />
-                  {store.contactPhone}
-                </a>
-              )}
+              {(() => {
+                const safeWhatsapp = isDemo
+                  ? store.whatsapp || ''
+                  : getSafeMerchantPhone(store.whatsapp, platformSettings);
+                const safeContactPhone = isDemo
+                  ? store.contactPhone || ''
+                  : getSafeMerchantPhone(store.contactPhone, platformSettings);
+                return (
+                  <>
+                    {safeWhatsapp && (
+                      <a
+                        href={buildWhatsAppLink(
+                          safeWhatsapp,
+                          `Olá ${store.name}, vi a vossa loja no MEGABAZZAR.`
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors min-h-[44px]"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                        WhatsApp
+                      </a>
+                    )}
+                    {safeContactPhone && (
+                      <a
+                        href={`tel:${safeContactPhone}`}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-sm font-medium min-h-[44px]"
+                      >
+                        <Phone className="w-4 h-4" />
+                        {safeContactPhone}
+                      </a>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -572,15 +585,19 @@ export const StorefrontPage: React.FC = () => {
                   Esta loja ainda não tem produtos publicados.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-3">
-                  {store.whatsapp && (
+                  {(isDemo
+                    ? store.whatsapp
+                    : getSafeMerchantPhone(store.whatsapp, platformSettings)) && (
                     <a
                       href={buildWhatsAppLink(
-                        store.whatsapp,
+                        isDemo
+                          ? store.whatsapp!
+                          : getSafeMerchantPhone(store.whatsapp, platformSettings),
                         `Olá ${store.name}, vi a vossa loja no MEGABAZZAR e gostaria de saber quais produtos têm disponíveis.`
                       )}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[44px]"
                     >
                       <MessageCircle className="w-4 h-4" />
                       Perguntar no WhatsApp

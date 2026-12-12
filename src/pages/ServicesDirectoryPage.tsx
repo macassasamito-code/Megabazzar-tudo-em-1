@@ -24,12 +24,17 @@ import {
   DEMO_SERVICE_PROVIDERS,
   isDemoStoreSlug,
 } from '../data/inclucomerceDemo';
-import { buildWhatsAppLink, isSafeImageUrl, sanitizePublicStoreDescription } from '../utils/format';
+import {
+  buildWhatsAppLink,
+  getSafeMerchantPhone,
+  isSafeImageUrl,
+  sanitizePublicStoreDescription,
+} from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 import { StoreBannerFallback } from '../components/StoreMediaFallback';
 
 export const ServicesDirectoryPage: React.FC = () => {
-  const { firebaseUser, merchantStore } = useAuth();
+  const { firebaseUser, merchantStore, platformSettings } = useAuth();
   const isPendingStore = merchantStore?.status === 'PENDING_APPROVAL';
   const [liveProviders, setLiveProviders] = useState<Store[]>([]);
   const [livePortfolio, setLivePortfolio] = useState<ServicePortfolioItem[]>([]);
@@ -353,6 +358,7 @@ export const ServicesDirectoryPage: React.FC = () => {
                         <span className="font-semibold text-orange-600 dark:text-orange-400 min-w-0">
                           {profLabel}
                         </span>
+                        <span className="sr-only"> · </span>
                         {demo ? (
                           <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
                             Perfil Exemplo
@@ -422,23 +428,28 @@ export const ServicesDirectoryPage: React.FC = () => {
                       )}
 
                       <div className="mt-auto pt-4 flex items-center gap-2">
-                        {provider.whatsapp && (
-                          <a
-                            href={buildWhatsAppLink(
-                              provider.whatsapp,
-                              `Olá ${provider.name}, encontrei o teu serviço de ${profLabel} no MEGABAZZAR.`
-                            )}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[40px] transition-colors"
-                          >
-                            <MessageCircle className="w-4 h-4" />
-                            WhatsApp
-                          </a>
-                        )}
+                        {(() => {
+                          const safeWhatsapp = demo
+                            ? provider.whatsapp || ''
+                            : getSafeMerchantPhone(provider.whatsapp, platformSettings);
+                          return safeWhatsapp ? (
+                            <a
+                              href={buildWhatsAppLink(
+                                safeWhatsapp,
+                                `Olá ${provider.name}, encontrei o teu serviço de ${profLabel} no MEGABAZZAR.`
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[44px] transition-colors"
+                            >
+                              <MessageCircle className="w-4 h-4" />
+                              WhatsApp
+                            </a>
+                          ) : null;
+                        })()}
                         <Link
                           to={`/loja/${provider.slug}`}
-                          className="inline-flex items-center justify-center gap-1 px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold min-h-[40px] whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-1 px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold min-h-[44px] whitespace-nowrap"
                         >
                           Ver Perfil
                           <ExternalLink className="w-3.5 h-3.5" />

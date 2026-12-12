@@ -106,6 +106,15 @@ export const AuthPage: React.FC = () => {
       };
     }
     if (
+      msg === 'AUTH_GOOGLE_ONLY_ACCOUNT' ||
+      code.includes('auth/account-exists-with-different-credential')
+    ) {
+      return {
+        message:
+          'Esta conta foi criada com Google. Usa o botão Entrar com Gmail ou define uma palavra-passe em Esqueci a palavra-passe.',
+      };
+    }
+    if (
       code.includes('auth/invalid-credential') ||
       code.includes('auth/wrong-password') ||
       code.includes('auth/user-not-found')
