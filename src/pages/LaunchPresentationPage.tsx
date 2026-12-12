@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Check, CheckCircle2, Copy, Megaphone, ShieldCheck, Store } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { LOGO_URL } from '../components/Navbar';
-import { formatMZN } from '../utils/format';
+import { formatMZN, getSiteDisplayHost } from '../utils/format';
 
 export const LaunchPresentationPage: React.FC = () => {
   const { platformSettings, merchantStore } = useAuth();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const siteHost = getSiteDisplayHost();
   const quarterlySavings = platformSettings.monthlyPrice * 3 - platformSettings.quarterlyPrice;
 
   const copyText = async (text: string, key: string) => {
@@ -21,7 +22,7 @@ export const LaunchPresentationPage: React.FC = () => {
     {
       key: 'facebook',
       channel: 'Facebook — Publicação Oficial de Lançamento',
-      copy: `CHEGOU O MEGABAZZAR — O comércio moçambicano num só lugar!\n\nTens uma loja, negócio ou vendes produtos em Moçambique? Agora podes ter a tua própria loja online profissional sem pagar comissões sobre as tuas vendas!\n\n• 0% de comissão sobre vendas — 100% do valor vai directamente para ti.\n• Pagamento directo dos clientes via M-Pesa, e-Mola, mKesh ou na entrega.\n• Link exclusivo para a tua loja: megabazzar.web.app/loja/tua-loja\n• Plano Mensal: ${platformSettings.monthlyPrice} MT (30 dias)\n• Plano Trimestral (Mais Económico): ${platformSettings.quarterlyPrice} MT (90 dias — poupas ${quarterlySavings} MT!)\n\nContactos oficiais de assinatura: ${platformSettings.officialContact1} ou ${platformSettings.officialContact2}.\nAbre já a tua loja no MEGABAZZAR: A tua loja. Os teus clientes. O teu negócio.`,
+      copy: `CHEGOU O MEGABAZZAR — O comércio moçambicano num só lugar!\n\nTens uma loja, negócio ou vendes produtos em Moçambique? Agora podes ter a tua própria loja online profissional sem pagar comissões sobre as tuas vendas!\n\n• 0% de comissão sobre vendas — 100% do valor vai directamente para ti.\n• Pagamento directo dos clientes via M-Pesa, e-Mola, mKesh ou na entrega.\n• Link exclusivo para a tua loja: ${siteHost}/loja/tua-loja\n• Plano Mensal: ${platformSettings.monthlyPrice} MT (30 dias)\n• Plano Trimestral (Mais Económico): ${platformSettings.quarterlyPrice} MT (90 dias — poupas ${quarterlySavings} MT!)\n\nContactos oficiais de assinatura: ${platformSettings.officialContact1} ou ${platformSettings.officialContact2}.\nAbre já a tua loja no MEGABAZZAR: A tua loja. Os teus clientes. O teu negócio.`,
     },
     {
       key: 'instagram',
@@ -68,15 +69,15 @@ export const LaunchPresentationPage: React.FC = () => {
           <p className="mt-2 text-sm sm:text-base text-slate-300">
             A tua loja. Os teus clientes. O teu negócio.
           </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-4 text-sm font-mono text-white">
-            <span className="px-4 py-2 rounded-lg bg-white/10">
+          <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl mx-auto text-sm font-mono text-white">
+            <span className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/10">
               {formatMZN(platformSettings.monthlyPrice)} mensal
             </span>
-            <span className="px-4 py-2 rounded-lg bg-orange-500 font-bold">
+            <span className="px-4 py-2.5 rounded-xl bg-orange-500 font-bold">
               {formatMZN(platformSettings.quarterlyPrice)} trimestral
             </span>
-            <span className="px-4 py-2 rounded-lg bg-emerald-600 font-bold">
-              0% de comissão sobre vendas
+            <span className="px-4 py-2.5 rounded-xl bg-emerald-600 font-bold">
+              0% de comissão
             </span>
           </div>
         </div>

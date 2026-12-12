@@ -81,8 +81,10 @@ import {
   formatDateTimeMZ,
   formatMZN,
   getDaysRemaining,
+  isOfficialPlatformPhone,
   isSafeImageUrl,
 } from '../utils/format';
+import { isDemoStoreSlug } from '../data/inclucomerceDemo';
 
 type AdminTab =
   | 'verificacao'
@@ -1503,6 +1505,10 @@ export const AdminDashboardPage: React.FC = () => {
                         const daysLeft = getDaysRemaining(
                           subRec?.expirationDate || st.subscriptionExpiresAt
                         );
+                        const usesOfficialPhone =
+                          !isDemoStoreSlug(st.slug) &&
+                          (isOfficialPlatformPhone(st.whatsapp, platformSettings) ||
+                            isOfficialPlatformPhone(st.contactPhone, platformSettings));
                         return (
                           <tr key={st.slug} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                             <td className="py-3 px-4">
@@ -1515,6 +1521,11 @@ export const AdminDashboardPage: React.FC = () => {
                               <p className="text-xs font-mono text-slate-400 dark:text-slate-500">
                                 /loja/{st.slug} · {st.whatsapp || st.contactPhone || 'Sem telefone'}
                               </p>
+                              {usesOfficialPhone && (
+                                <p className="mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                                  Contacto oficial da plataforma — actualizar WhatsApp da loja
+                                </p>
+                              )}
                             </td>
                             <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400">
                               {st.province}

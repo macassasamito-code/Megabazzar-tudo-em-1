@@ -1,5 +1,27 @@
 import type { Timestamp } from 'firebase/firestore';
 import { jsPDF } from 'jspdf';
+import {
+  DEFAULT_PLATFORM_SETTINGS,
+  getServiceProfessionName,
+  type StoreOfferType,
+} from '../types/megabazzar';
+
+export const CUSTOM_PRODUCTION_HOST = 'megabazzartudoem1.incluarte.online';
+export const CUSTOM_PRODUCTION_ORIGIN = `https://${CUSTOM_PRODUCTION_HOST}`;
+
+export function getSiteOrigin(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return CUSTOM_PRODUCTION_ORIGIN;
+}
+
+export function getSiteDisplayHost(): string {
+  if (typeof window !== 'undefined' && window.location?.host) {
+    return window.location.host;
+  }
+  return CUSTOM_PRODUCTION_HOST;
+}
 
 export function formatMZN(amount: number): string {
   if (!Number.isFinite(amount)) return '0 MT';
@@ -54,6 +76,133 @@ export function slugifyStore(input: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 60);
+}
+
+export function slugifyProduct(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72);
+}
+
+export function getProductSlugOrId(product: { id: string; slug?: string | null }): string {
+  const s = product.slug?.trim();
+  return s && s.length >= 2 ? s : product.id;
+}
+
+export function normalizeMzDigits(phone?: string | null): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  const stripped = digits.startsWith('258') ? digits.slice(3) : digits;
+  return stripped.length > 9 ? stripped.slice(-9) : stripped;
+}
+
+export function isOfficialPlatformPhone(
+  phone?: string | null,
+  settings?: { officialContact1?: string; officialContact2?: string } | null
+): boolean {
+  const norm = normalizeMzDigits(phone);
+  if (!norm || norm.length < 7) return false;
+  const officialSet = new Set(
+    [
+      DEFAULT_PLATFORM_SETTINGS.officialContact1,
+      DEFAULT_PLATFORM_SETTINGS.officialContact2,
+      settings?.officialContact1,
+      settings?.officialContact2,
+    ]
+      .map((c) => normalizeMzDigits(c))
+      .filter((c) => c.length >= 7)
+  );
+  return officialSet.has(norm);
+}
+
+export function validateStoreDescription(raw?: string | null): { valid: boolean; reason?: string } {
+  const text = (raw || '').trim();
+  if (text.length < 25) {
+    return {
+      valid: false,
+      reason:
+        'A descrição pública da loja deve ter pelo menos 25 caracteres explicando os produtos ou serviços oferecidos.',
+    };
+  }
+  const words = text
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-zA-ZÀ-ÿ0-9]/g, ''))
+    .filter((w) => w.length >= 2);
+  if (words.length < 4) {
+    return {
+      valid: false,
+      reason: 'Escreva pelo menos 4 palavras claras na descrição da loja.',
+    };
+  }
+  const hasConsonantCluster = words.some((w) => /[bcdfghjklmnpqrstvwxyz]{6,}/i.test(w));
+  const looksLikeTestWords = /\b(asdf|qwerty|lorem|ipsum|kshnskd|teste+|testando)\b/i.test(text);
+  if (hasConsonantCluster || looksLikeTestWords) {
+    return {
+      valid: false,
+      reason: 'Substitua o texto de teste ou letras aleatórias por uma descrição real do seu negócio.',
+    };
+  }
+  return { valid: true };
+}
+
+export function sanitizePublicStoreDescription(
+  store: {
+    name: string;
+    description?: string | null;
+    province?: string;
+    category?: string;
+    storeType?: StoreOfferType;
+    serviceCategory?: string;
+  },
+  categoryName?: string
+): string {
+  const check = validateStoreDescription(store.description);
+  if (check.valid && store.description) {
+    return store.description.trim();
+  }
+  const province = store.province || 'Moçambique';
+  if (store.storeType === 'SERVICES' || store.category === 'servicos') {
+    const prof = store.serviceCategory ? getServiceProfessionName(store.serviceCategory) : 'Serviços profissionais';
+    return `${prof} com atendimento em ${province} e orçamento directo pelo WhatsApp.`;
+  }
+  if (store.storeType === 'HYBRID') {
+    return `${store.name} em ${province} — produtos e serviços com atendimento directo pelo WhatsApp.`;
+  }
+  if (store.storeType === 'DIGITAL') {
+    return `${store.name} — produtos e conteúdos digitais disponíveis para compra em ${province} e em todo o país.`;
+  }
+  return `${store.name} — loja em ${province}${categoryName ? ` especializada em ${categoryName}` : ''} com contacto directo pelo WhatsApp.`;
+}
+
+export function getCanonicalStoreBadge(
+  store: {
+    storeType?: StoreOfferType;
+    category?: string;
+    serviceCategory?: string;
+  },
+  categoryMap?: Record<string, string>
+): string {
+  if (store.storeType === 'SERVICES' || store.category === 'servicos') {
+    return store.serviceCategory
+      ? `Serviços · ${getServiceProfessionName(store.serviceCategory)}`
+      : 'Prestador de Serviços';
+  }
+  if (store.storeType === 'HYBRID') {
+    return store.serviceCategory
+      ? `Loja & Serviços · ${getServiceProfessionName(store.serviceCategory)}`
+      : 'Loja & Serviços';
+  }
+  if (store.storeType === 'DIGITAL') {
+    return 'Produtos Digitais';
+  }
+  if (store.category && categoryMap?.[store.category]) {
+    return categoryMap[store.category];
+  }
+  return 'Loja de Produtos';
 }
 
 export function normalizeTransactionRef(ref: string): string {

@@ -160,12 +160,13 @@ service cloud.firestore {
     function isValidProduct(data) {
       return data.keys().hasAll(['storeId', 'storeSlug', 'storeName', 'ownerId', 'name', 'description', 'categoryId', 'price', 'stock', 'isActive', 'isFeatured', 'salesCount', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'storeId', 'storeSlug', 'storeName', 'ownerId', 'name', 'description',
+          'slug', 'storeId', 'storeSlug', 'storeName', 'ownerId', 'name', 'description',
           'categoryId', 'productType', 'digitalFormat', 'digitalAccessInfo',
           'price', 'discountPrice', 'stock', 'variations',
           'imageUrls', 'province', 'location', 'isActive', 'isFeatured',
           'salesCount', 'createdAt', 'updatedAt'
         ])
+        && (!('slug' in data) || (data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 160 && data.slug.matches('^[a-z0-9\\-]+$')))
         && isValidId(data.storeId)
         && isValidSlug(data.storeSlug)
         && isNonEmptyString(data.storeName, 100)
@@ -742,7 +743,7 @@ service cloud.firestore {
             && incoming().isFeatured == existing().isFeatured
             && incoming().salesCount == existing().salesCount
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'description', 'categoryId', 'productType', 'digitalFormat',
+              'slug', 'name', 'description', 'categoryId', 'productType', 'digitalFormat',
               'digitalAccessInfo', 'price', 'discountPrice', 'stock', 'variations',
               'imageUrls', 'province', 'location', 'isActive', 'updatedAt'
             ])

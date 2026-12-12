@@ -6,7 +6,6 @@ import {
   DEFAULT_CATEGORIES,
   getServiceProfessionName,
   MOZAMBIQUE_PROVINCES,
-  STORE_OFFER_TYPE_LABELS,
   type Store,
 } from '../types/megabazzar';
 import {
@@ -14,11 +13,20 @@ import {
   INCLUCOMERCE_SLUG,
   isDemoStoreSlug,
 } from '../data/inclucomerceDemo';
-import { isSafeImageUrl } from '../utils/format';
+import {
+  getCanonicalStoreBadge,
+  isSafeImageUrl,
+  sanitizePublicStoreDescription,
+} from '../utils/format';
 import { useAuth } from '../context/AuthContext';
+import { StoreBannerFallback, StoreLogoFallback } from '../components/StoreMediaFallback';
 
 export const StoresDirectoryPage: React.FC = () => {
   const { merchantStore } = useAuth();
+  const categoryMap = useMemo(
+    () => Object.fromEntries(DEFAULT_CATEGORIES.map((c) => [c.slug, c.name])),
+    []
+  );
   const [liveStores, setLiveStores] = useState<Store[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -85,7 +93,7 @@ export const StoresDirectoryPage: React.FC = () => {
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold whitespace-nowrap"
           >
             <LayoutDashboard className="w-4 h-4" />
-            Ver Painel Exemplo
+            Painel Exemplo
           </Link>
           <Link
             to={merchantStore ? '/comerciante' : '/abrir-loja'}
@@ -182,7 +190,11 @@ export const StoresDirectoryPage: React.FC = () => {
                       className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   ) : (
-                    <div className="w-full h-full bg-gradient-to-r from-[#0B1F3A] to-[#1A3E70]" />
+                    <StoreBannerFallback
+                      name={store.name}
+                      storeType={store.storeType}
+                      category={store.category}
+                    />
                   )}
                 </Link>
                 <div className="p-5 flex-1 flex flex-col">
@@ -196,29 +208,28 @@ export const StoresDirectoryPage: React.FC = () => {
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <StoreIcon className="w-5 h-5 text-[#0B1F3A] dark:text-slate-200" />
+                        <StoreLogoFallback
+                          name={store.name}
+                          storeType={store.storeType}
+                          category={store.category}
+                        />
                       )}
                     </div>
                     <div className="min-w-0">
                       <Link
                         to={`/loja/${store.slug}`}
-                        className="font-display text-lg font-bold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 block truncate"
+                        className="font-display text-lg font-bold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 block line-clamp-2 leading-snug"
                       >
                         {store.name}
                       </Link>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 truncate">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 truncate mt-0.5">
                         <MapPin className="w-3.5 h-3.5 shrink-0" />
-                        {store.province}
-                        {store.serviceCategory
-                          ? ` · ${getServiceProfessionName(store.serviceCategory)}`
-                          : store.storeType
-                            ? ` · ${STORE_OFFER_TYPE_LABELS[store.storeType]}`
-                            : ` · ${store.location}`}
+                        {store.province} · {getCanonicalStoreBadge(store, categoryMap)}
                       </p>
                     </div>
                   </div>
                   <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 line-clamp-2">
-                    {store.description}
+                    {sanitizePublicStoreDescription(store, categoryMap[store.category])}
                   </p>
                   <div className="mt-auto pt-4 flex items-center justify-between text-xs border-t border-slate-100 dark:border-slate-800">
                     <Link
@@ -233,15 +244,15 @@ export const StoresDirectoryPage: React.FC = () => {
                         className="font-semibold text-orange-600 dark:text-orange-400 hover:text-orange-700 inline-flex items-center gap-1"
                       >
                         <LayoutDashboard className="w-3.5 h-3.5" />
-                        Ver Painel
+                        Painel Exemplo
                       </Link>
                     ) : demo ? (
                       <span className="text-orange-600 dark:text-orange-400 font-medium">
                         Perfil Exemplo
                       </span>
                     ) : (
-                      <span className="font-mono text-slate-400 dark:text-slate-500">
-                        /loja/{store.slug}
+                      <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                        Loja Verificada
                       </span>
                     )}
                   </div>

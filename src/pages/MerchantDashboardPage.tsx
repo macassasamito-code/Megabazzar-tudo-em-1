@@ -82,7 +82,9 @@ import {
   formatDateTimeMZ,
   formatMZN,
   getDaysRemaining,
+  isOfficialPlatformPhone,
   isSafeImageUrl,
+  validateStoreDescription,
 } from '../utils/format';
 import { SubscriptionPaymentForm } from '../components/SubscriptionPaymentForm';
 
@@ -324,7 +326,7 @@ export const MerchantDashboardPage: React.FC = () => {
             to="/painel-demo"
             className="inline-flex px-6 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-sm font-semibold"
           >
-            Ver Painel Exemplo (Inclucomerce)
+            Painel Exemplo
           </Link>
         </div>
       </div>
@@ -352,7 +354,7 @@ export const MerchantDashboardPage: React.FC = () => {
             to="/painel-demo"
             className="inline-flex px-6 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-sm font-semibold"
           >
-            Ver Painel Exemplo (Inclucomerce)
+            Painel Exemplo
           </Link>
         </div>
       </div>
@@ -439,8 +441,12 @@ export const MerchantDashboardPage: React.FC = () => {
         .split(',')
         .map((v) => v.trim())
         .filter(Boolean);
+      const existingProd = editingProductId
+        ? products.find((item) => item.id === editingProductId)
+        : undefined;
       await saveProduct(merchantStore, {
         id: editingProductId || undefined,
+        slug: existingProd?.slug,
         name: pName,
         description: pDesc,
         categoryId: pCat,
@@ -532,6 +538,20 @@ export const MerchantDashboardPage: React.FC = () => {
 
   const handleSaveStoreSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    const descCheck = validateStoreDescription(sDesc);
+    if (!descCheck.valid) {
+      notify(descCheck.reason || 'Descrição inválida.');
+      return;
+    }
+    if (
+      isOfficialPlatformPhone(sWhatsapp, platformSettings) ||
+      isOfficialPlatformPhone(sPhone, platformSettings)
+    ) {
+      notify(
+        'Não é permitido utilizar os contactos oficiais do MEGABAZZAR como telefone da loja. Indique o número próprio do seu negócio.'
+      );
+      return;
+    }
     const hasServices = sStoreType === 'SERVICES' || sStoreType === 'HYBRID';
     try {
       await updateDoc(doc(db, 'stores', merchantStore.slug), {

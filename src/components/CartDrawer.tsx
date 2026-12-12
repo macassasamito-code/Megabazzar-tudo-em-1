@@ -162,12 +162,12 @@ export const CartDrawer: React.FC = () => {
 
         {groupedByStore.length > 0 && (
           <div className="p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <span className="text-sm text-slate-600 dark:text-slate-300">
                 Total em produtos ({groupedByStore.length}{' '}
-                {groupedByStore.length === 1 ? 'loja' : 'lojas'})
+                {groupedByStore.length === 1 ? 'loja' : 'lojas'}):
               </span>
-              <span className="text-lg font-display font-bold text-[#0B1F3A] dark:text-white tabular-nums">
+              <span className="text-lg font-display font-bold text-[#0B1F3A] dark:text-white tabular-nums shrink-0">
                 {formatMZN(totalAmount)}
               </span>
             </div>

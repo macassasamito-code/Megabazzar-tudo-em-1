@@ -4,7 +4,7 @@
  */
 
 import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
@@ -53,6 +53,9 @@ const AdminDashboardPage = lazy(() =>
 const LaunchPresentationPage = lazy(() =>
   import('./pages/LaunchPresentationPage').then((m) => ({ default: m.LaunchPresentationPage }))
 );
+const NotFoundPage = lazy(() =>
+  import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
+);
 
 const PageLoader: React.FC = () => (
   <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
@@ -69,9 +72,6 @@ const ScrollToTop: React.FC = () => {
 };
 
 const AppShell: React.FC = () => {
-  const location = useLocation();
-  const isPresentation = location.pathname === '/apresentacao';
-
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-14 lg:pb-0 transition-colors duration-200">
       <ScrollToTop />
@@ -92,11 +92,11 @@ const AppShell: React.FC = () => {
             <Route path="/painel-demo" element={<DemoMerchantPanelPage />} />
             <Route path="/admin" element={<AdminDashboardPage />} />
             <Route path="/apresentacao" element={<LaunchPresentationPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>
       </main>
-      {!isPresentation && <Footer />}
+      <Footer />
       <MobileBottomNav />
       <CartDrawer />
       <OfflineIndicator />

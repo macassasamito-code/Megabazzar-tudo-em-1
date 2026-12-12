@@ -37,7 +37,17 @@ import {
   type SubscriptionRecord,
   type UserRole,
 } from '../types/megabazzar';
-import { addDaysISO, generateCode, getDaysRemaining, normalizeTransactionRef, slugifyStore } from '../utils/format';
+import {
+  addDaysISO,
+  generateCode,
+  getDaysRemaining,
+  isOfficialPlatformPhone,
+  isSafeImageUrl,
+  normalizeTransactionRef,
+  slugifyProduct,
+  slugifyStore,
+  validateStoreDescription,
+} from '../utils/format';
 
 export async function writeAuditLog(params: {
   actorRole: UserRole;
@@ -292,6 +302,8 @@ export async function registerMerchantAndStore(input: {
   serviceRateLabel?: string;
   serviceExperience?: string;
   description?: string;
+  logoUrl?: string;
+  bannerUrl?: string;
   openingHours?: string;
   pickupEnabled?: boolean;
   localDeliveryEnabled?: boolean;
@@ -311,17 +323,6 @@ export async function registerMerchantAndStore(input: {
     throw new Error('O nome ou endereço da loja precisa de pelo menos 2 caracteres.');
   }
 
-  const storeRef = doc(db, 'stores', slug);
-  try {
-    const existingStore = await getDoc(storeRef);
-    if (existingStore.exists()) {
-      throw new Error(`O endereço /loja/${slug} já está em uso. Escolha outro nome curto para a loja.`);
-    }
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('já está em uso')) throw error;
-    handleFirestoreError(error, OperationType.GET, `stores/${slug}`);
-  }
-
   const cleanFullName = (
     input.fullName.trim() ||
     user.displayName ||
@@ -335,12 +336,36 @@ export async function registerMerchantAndStore(input: {
   const cleanLocation = (input.location || '').trim().slice(0, 200);
   const cleanCategory = (input.category || 'outras-categorias').trim().slice(0, 80);
   const cleanDescription = (input.description || '').trim().slice(0, 1000);
+  const cleanLogoUrl = isSafeImageUrl(input.logoUrl) ? (input.logoUrl || '').slice(0, 200000) : '';
+  const cleanBannerUrl = isSafeImageUrl(input.bannerUrl) ? (input.bannerUrl || '').slice(0, 300000) : '';
+
+  const descValidation = validateStoreDescription(cleanDescription);
+  if (!descValidation.valid) {
+    throw new Error(descValidation.reason || 'Indique uma descrição clara para a sua loja (mínimo 25 caracteres).');
+  }
+
+  const settings = await getPlatformSettings();
+  if (isOfficialPlatformPhone(cleanWhatsapp, settings) || isOfficialPlatformPhone(cleanPhone, settings)) {
+    throw new Error(
+      'Este número pertence aos contactos oficiais de assinatura do MEGABAZZAR. Indique o WhatsApp ou telefone próprio da sua loja.'
+    );
+  }
+
+  const storeRef = doc(db, 'stores', slug);
+  try {
+    const existingStore = await getDoc(storeRef);
+    if (existingStore.exists()) {
+      throw new Error(`O endereço escolhido já está em uso. Escolha outro nome curto para a loja.`);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('já está em uso')) throw error;
+    handleFirestoreError(error, OperationType.GET, `stores/${slug}`);
+  }
 
   const missingFields: string[] = [];
   if (!cleanPhone && !cleanWhatsapp) missingFields.push('Telefone / WhatsApp');
   if (!cleanLocation) missingFields.push('Endereço / Bairro');
   if (!cleanCity) missingFields.push('Cidade');
-  if (!cleanDescription) missingFields.push('Descrição');
 
   const isTrial = input.planType === 'TRIAL';
   const initialSubStatus = isTrial ? 'UNDER_REVIEW' : 'PENDING_PAYMENT';
@@ -408,9 +433,9 @@ export async function registerMerchantAndStore(input: {
       ownerId: user.uid,
       name: resolvedBusinessName.slice(0, 100),
       slug,
-      logoUrl: '',
-      bannerUrl: '',
-      description: cleanDescription || `Vitrine ${resolvedBusinessName} no MEGABAZZAR.`,
+      logoUrl: cleanLogoUrl,
+      bannerUrl: cleanBannerUrl,
+      description: cleanDescription,
       contactPhone: cleanPhone,
       contactEmail: (user.email || input.email).trim().slice(0, 160),
       whatsapp: cleanWhatsapp,
@@ -1040,6 +1065,7 @@ export async function saveProduct(
   store: Store,
   productInput: {
     id?: string;
+    slug?: string;
     name: string;
     description: string;
     categoryId: string;
@@ -1059,6 +1085,10 @@ export async function saveProduct(
 
   const productId = productInput.id || `prod_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const path = `products/${productId}`;
+  const baseSlug = slugifyProduct(productInput.name) || 'produto';
+  const shortSuffix = productId.slice(-5).toLowerCase().replace(/[^a-z0-9]/g, '') || 'mz';
+  const generatedSlug = `${baseSlug.slice(0, 72)}-${shortSuffix}`.replace(/^-+|-+$/g, '').slice(0, 120);
+  const resolvedSlug = productInput.slug && /^[a-z0-9-]+$/.test(productInput.slug) ? productInput.slug : generatedSlug;
 
   try {
     const now = serverTimestamp();
@@ -1073,6 +1103,7 @@ export async function saveProduct(
 
     if (productInput.id) {
       await updateDoc(doc(db, 'products', productId), {
+        slug: resolvedSlug,
         name: productInput.name.trim().slice(0, 160),
         description: productInput.description.trim().slice(0, 2000),
         categoryId: productInput.categoryId.slice(0, 80),
@@ -1091,6 +1122,7 @@ export async function saveProduct(
       });
     } else {
       await setDoc(doc(db, 'products', productId), {
+        slug: resolvedSlug,
         storeId: store.slug,
         storeSlug: store.slug,
         storeName: store.name.slice(0, 100),
@@ -1531,6 +1563,47 @@ export async function fetchPublicActiveServicesAndPortfolio(): Promise<{
     return { serviceProviders, portfolioItems };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'stores/service_portfolio');
+  }
+}
+
+export async function fetchPublicProductBySlugOrId(slugOrId: string): Promise<Product | null> {
+  const clean = slugOrId.trim();
+  if (!clean) return null;
+  try {
+    if (/^[a-zA-Z0-9_-]{1,128}$/.test(clean)) {
+      const byId = await getDoc(doc(db, 'products', clean)).catch(() => null);
+      if (byId?.exists()) {
+        return { id: byId.id, ...(byId.data() as Omit<Product, 'id'>) };
+      }
+    }
+    const bySlugSnap = await getDocs(
+      query(collection(db, 'products'), where('slug', '==', clean.toLowerCase()), where('isActive', '==', true))
+    );
+    if (!bySlugSnap.empty) {
+      const first = bySlugSnap.docs[0];
+      return { id: first.id, ...(first.data() as Omit<Product, 'id'>) };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchMoreProductsFromStore(
+  storeId: string,
+  excludeProductId: string,
+  limitCount = 4
+): Promise<Product[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'products'), where('storeId', '==', storeId), where('isActive', '==', true))
+    );
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
+      .filter((p) => p.id !== excludeProductId)
+      .slice(0, limitCount);
+  } catch {
+    return [];
   }
 }
 

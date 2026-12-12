@@ -24,11 +24,12 @@ import {
   DEMO_SERVICE_PROVIDERS,
   isDemoStoreSlug,
 } from '../data/inclucomerceDemo';
-import { buildWhatsAppLink, isSafeImageUrl } from '../utils/format';
+import { buildWhatsAppLink, isSafeImageUrl, sanitizePublicStoreDescription } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
+import { StoreBannerFallback } from '../components/StoreMediaFallback';
 
 export const ServicesDirectoryPage: React.FC = () => {
-  const { merchantStore } = useAuth();
+  const { firebaseUser, merchantStore } = useAuth();
   const isPendingStore = merchantStore?.status === 'PENDING_APPROVAL';
   const [liveProviders, setLiveProviders] = useState<Store[]>([]);
   const [livePortfolio, setLivePortfolio] = useState<ServicePortfolioItem[]>([]);
@@ -143,7 +144,13 @@ export const ServicesDirectoryPage: React.FC = () => {
                 </Link>
               )}
               <Link
-                to="/comerciante?tab=portfolio"
+                to={
+                  merchantStore
+                    ? '/comerciante?tab=portfolio'
+                    : firebaseUser
+                      ? '/abrir-loja?tipo=servicos'
+                      : `/entrar?tipo=comerciante&redirect=${encodeURIComponent('/abrir-loja?tipo=servicos')}`
+                }
                 className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-sm font-semibold transition-colors min-h-[44px] whitespace-nowrap"
               >
                 <Camera className="w-4 h-4" />
@@ -193,11 +200,11 @@ export const ServicesDirectoryPage: React.FC = () => {
           </div>
 
           {/* Interactive Profession Filter Bar */}
-          <div className="mt-5 flex items-center gap-2 overflow-x-auto pb-1">
+          <div className="mt-5 flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setSelectedProfession('all')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 selectedProfession === 'all'
                   ? 'bg-orange-500 text-white'
                   : 'bg-white/10 hover:bg-white/15 text-slate-200'
@@ -212,7 +219,7 @@ export const ServicesDirectoryPage: React.FC = () => {
                 onClick={() =>
                   setSelectedProfession(selectedProfession === prof.slug ? 'all' : prof.slug)
                 }
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                   selectedProfession === prof.slug
                     ? 'bg-orange-500 text-white'
                     : 'bg-white/10 hover:bg-white/15 text-slate-200'
@@ -333,23 +340,25 @@ export const ServicesDirectoryPage: React.FC = () => {
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <div className="w-full h-full bg-gradient-to-br from-[#0B1F3A] to-[#1A3E70] flex items-center justify-center">
-                          <Wrench className="w-10 h-10 text-white/30" />
-                        </div>
+                        <StoreBannerFallback
+                          name={provider.name}
+                          storeType={provider.storeType}
+                          category={provider.category}
+                        />
                       )}
                     </Link>
 
                     <div className="p-5 flex-1 flex flex-col">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-orange-600 dark:text-orange-400">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+                        <span className="font-semibold text-orange-600 dark:text-orange-400 min-w-0">
                           {profLabel}
                         </span>
                         {demo ? (
-                          <span className="text-slate-400 dark:text-slate-500 font-medium">
+                          <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
                             Perfil Exemplo
                           </span>
                         ) : (
-                          <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                          <span className="text-emerald-700 dark:text-emerald-400 font-medium shrink-0">
                             Verificado
                           </span>
                         )}
@@ -384,7 +393,7 @@ export const ServicesDirectoryPage: React.FC = () => {
                       </div>
 
                       <p className="mt-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
-                        {provider.description}
+                        {sanitizePublicStoreDescription(provider)}
                       </p>
 
                       {items.length > 0 && (

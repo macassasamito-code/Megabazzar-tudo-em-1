@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
-import { Download, Monitor, Smartphone, WifiOff, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import { Check, Copy, Download, Monitor, Smartphone, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
+import { getSiteOrigin } from '../utils/format';
 
 type InstallButtonVariant = 'navbar' | 'prominent' | 'dark' | 'light';
 
@@ -14,15 +16,48 @@ interface PWAInstallButtonProps {
 const InstallGuideModal: React.FC<{
   isIOS: boolean;
   isAndroid: boolean;
+  isInstalled: boolean;
+  isInstallable: boolean;
+  onInstallPrompt: () => Promise<'accepted' | 'dismissed' | 'unavailable'>;
   onClose: () => void;
-}> = ({ isIOS, isAndroid, onClose }) => {
+}> = ({ isIOS, isAndroid, isInstalled, isInstallable, onInstallPrompt, onClose }) => {
+  const appUrl = getSiteOrigin();
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(appUrl, {
+      width: 176,
+      margin: 1,
+      color: { dark: '#0B1F3A', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [appUrl]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(appUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -34,7 +69,7 @@ const InstallGuideModal: React.FC<{
             />
             <div>
               <h3 className="font-display text-lg font-bold text-[#0B1F3A] dark:text-white">
-                Baixar Aplicativo MEGABAZZAR
+                Baixar App MEGABAZZAR
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Instalação gratuita e leve · Android, iPhone e Computador
@@ -45,13 +80,64 @@ const InstallGuideModal: React.FC<{
             type="button"
             onClick={onClose}
             aria-label="Fechar"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="mt-5 space-y-4">
+          {isInstalled && (
+            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-3 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+              A App MEGABAZZAR já está instalada neste dispositivo. Podes partilhar o QR Code ou o
+              link abaixo para instalar noutro telemóvel.
+            </div>
+          )}
+
+          {isInstallable && !isInstalled && (
+            <button
+              type="button"
+              onClick={async () => {
+                const outcome = await onInstallPrompt();
+                if (outcome === 'accepted') onClose();
+              }}
+              className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors min-h-[44px]"
+            >
+              <Download className="w-4 h-4" />
+              Instalar Agora neste Dispositivo
+            </button>
+          )}
+
+          {/* Scannable QR Code + Copy Link */}
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-4 flex flex-col items-center text-center gap-3">
+            {qrDataUrl && (
+              <div className="p-2 bg-white rounded-xl border border-slate-200 shadow-xs">
+                <img
+                  src={qrDataUrl}
+                  alt="QR Code para abrir e instalar a App MEGABAZZAR"
+                  className="w-36 h-36 object-contain"
+                />
+              </div>
+            )}
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Aponte a câmara do telemóvel para o QR Code ou abra o endereço directo abaixo no
+              navegador:
+            </p>
+            <div className="w-full flex items-center gap-2">
+              <span className="flex-1 truncate px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-700 dark:text-slate-200 text-left">
+                {appUrl}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#152e52] dark:hover:bg-orange-600 text-white text-xs font-semibold shrink-0 min-h-[36px]"
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? 'Copiado' : 'Copiar'}
+              </button>
+            </div>
+          </div>
+
           {isIOS ? (
             <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-4">
               <p className="text-xs font-bold text-[#0B1F3A] dark:text-white flex items-center gap-1.5">
@@ -105,25 +191,24 @@ const InstallGuideModal: React.FC<{
                   <strong>Instalar MEGABAZZAR</strong>.
                 </li>
                 <li>
-                  Confirme em <strong>Instalar</strong> para abrir o aplicativo directamente no
-                  computador.
+                  Confirme em <strong>Instalar</strong> para abrir a app directamente no computador.
                 </li>
               </ol>
             </div>
           )}
 
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            O aplicativo MEGABAZZAR ocupa menos de 2 MB, funciona em ecrã inteiro e mantém acesso
-            rápido às lojas, produtos, serviços e ao teu painel.
+            A App MEGABAZZAR ocupa menos de 2 MB, funciona em ecrã inteiro e mantém acesso rápido às
+            lojas, produtos, serviços e ao teu painel.
           </p>
         </div>
 
         <button
           type="button"
           onClick={onClose}
-          className="mt-5 w-full py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold transition-colors"
+          className="mt-5 w-full py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold transition-colors min-h-[44px]"
         >
-          Entendi
+          Fechar
         </button>
       </div>
     </div>
@@ -132,44 +217,31 @@ const InstallGuideModal: React.FC<{
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   variant = 'dark',
-  label = 'Baixar Aplicativo',
+  label = 'Baixar App',
   compactLabel,
   className = '',
 }) => {
   const { isInstallable, isInstalled, isIOS, isAndroid, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
-  if (isInstalled) return null;
-
   const variantClasses: Record<InstallButtonVariant, string> = {
     navbar:
-      'inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-[10.5px] sm:text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[34px] sm:min-h-[38px] shadow-sm',
+      'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[40px] shadow-sm',
     prominent:
-      'inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 min-h-[38px] shadow-sm',
+      'inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 min-h-[40px] shadow-sm',
     dark: 'inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors whitespace-nowrap',
     light:
       'inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors whitespace-nowrap',
-  };
-
-  const handleClick = async () => {
-    if (isInstallable) {
-      const outcome = await install();
-      if (outcome === 'unavailable') {
-        setShowGuide(true);
-      }
-      return;
-    }
-    setShowGuide(true);
   };
 
   return (
     <>
       <button
         type="button"
-        onClick={() => void handleClick()}
+        onClick={() => setShowGuide(true)}
         className={`${variantClasses[variant]} ${className}`.trim()}
       >
-        <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+        <Download className="w-4 h-4 shrink-0" />
         {compactLabel ? (
           <>
             <span className="sm:hidden">{compactLabel}</span>
@@ -184,6 +256,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <InstallGuideModal
           isIOS={isIOS}
           isAndroid={isAndroid}
+          isInstalled={isInstalled}
+          isInstallable={isInstallable}
+          onInstallPrompt={install}
           onClose={() => setShowGuide(false)}
         />
       )}
@@ -234,8 +309,7 @@ export const PWAInstallTopBar: React.FC = () => {
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <PWAInstallButton
             variant="prominent"
-            label="Baixar Aplicativo"
-            compactLabel="Baixar App"
+            label="Baixar App"
           />
           <button
             type="button"
@@ -262,4 +336,3 @@ export const OfflineIndicator: React.FC = () => {
     </div>
   );
 };
-

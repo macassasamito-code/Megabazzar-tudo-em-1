@@ -6,11 +6,13 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
+  ImagePlus,
   Layers,
   ShieldCheck,
   Sparkles,
   Store as StoreIcon,
   Wrench,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -26,7 +28,15 @@ import {
   type StoreOfferType,
   type SubscriptionPlanType,
 } from '../types/megabazzar';
-import { formatMZN, slugifyStore } from '../utils/format';
+import {
+  compressImageFile,
+  formatMZN,
+  getSiteDisplayHost,
+  isOfficialPlatformPhone,
+  isSafeImageUrl,
+  slugifyStore,
+  validateStoreDescription,
+} from '../utils/format';
 
 const OFFER_TYPE_OPTIONS: {
   value: StoreOfferType;
@@ -99,6 +109,8 @@ export const MerchantRegisterPage: React.FC = () => {
   const [location, setLocation] = useState('');
   const [category, setCategory] = useState(initialCategory);
   const [description, setDescription] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
+  const [bannerUrl, setBannerUrl] = useState('');
   const [openingHours, setOpeningHours] = useState('Segunda a Sábado, 08:00 – 18:00');
   const [pickupEnabled, setPickupEnabled] = useState(true);
   const [localDeliveryEnabled, setLocalDeliveryEnabled] = useState(true);
@@ -270,13 +282,37 @@ export const MerchantRegisterPage: React.FC = () => {
               to={`/loja/${merchantStore.slug}`}
               className="px-6 py-3 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
             >
-              Pré-visualizar Vitrine (/loja/{merchantStore.slug})
+              Pré-visualizar Minha Vitrine
             </Link>
           </div>
         </div>
       </div>
     );
   }
+
+  const handleUploadBanner = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setError(null);
+      const compressed = await compressImageFile(file, 1100, 0.72, 240000);
+      setBannerUrl(compressed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao processar a imagem de capa.');
+    }
+  };
+
+  const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setError(null);
+      const compressed = await compressImageFile(file, 400, 0.75, 160000);
+      setLogoUrl(compressed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao processar o logótipo.');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -286,6 +322,20 @@ export const MerchantRegisterPage: React.FC = () => {
     }
     if (businessName.trim().length < 2) {
       setError('Indica pelo menos o nome da loja, marca ou perfil de serviços.');
+      return;
+    }
+    const descCheck = validateStoreDescription(description);
+    if (!descCheck.valid) {
+      setError(descCheck.reason || 'Escreve uma descrição clara e real para a tua loja.');
+      return;
+    }
+    if (
+      isOfficialPlatformPhone(phone, platformSettings) ||
+      isOfficialPlatformPhone(whatsapp, platformSettings)
+    ) {
+      setError(
+        'Não utilize os contactos oficiais do MEGABAZZAR como telefone da sua loja. Indique o número de WhatsApp ou contacto próprio do seu negócio.'
+      );
       return;
     }
     setError(null);
@@ -307,6 +357,8 @@ export const MerchantRegisterPage: React.FC = () => {
         serviceRateLabel: isServiceEnabled ? serviceRateLabel.trim() : '',
         serviceExperience: isServiceEnabled ? serviceExperience.trim() : '',
         description: description.trim(),
+        logoUrl,
+        bannerUrl,
         openingHours: openingHours.trim(),
         pickupEnabled: isDigitalOnly ? false : pickupEnabled,
         localDeliveryEnabled: isDigitalOnly ? false : localDeliveryEnabled,
@@ -680,7 +732,7 @@ export const MerchantRegisterPage: React.FC = () => {
                 />
               </div>
               <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                Link público: megabazzar.web.app/loja/{previewSlug || 'sua-vitrine'}
+                Link público: {getSiteDisplayHost()}/loja/{previewSlug || 'sua-vitrine'}
               </p>
             </div>
 
@@ -774,22 +826,93 @@ export const MerchantRegisterPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              {storeType === 'SERVICES' ? 'Descrição dos Serviços Prestados' : 'Descrição da Loja'}
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {storeType === 'SERVICES' ? 'Descrição dos Serviços Prestados *' : 'Descrição da Loja *'}
+              </label>
+              <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
+                {description.trim().length}/25+ car.
+              </span>
+            </div>
             <textarea
               rows={3}
+              required
+              minLength={25}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={
                 storeType === 'SERVICES'
-                  ? 'Descreve os serviços que realizas, zonas onde atendes, referências e disponibilidade...'
+                  ? 'Descreve os serviços que realizas, zonas onde atendes, referências e disponibilidade (mín. 25 caracteres)...'
                   : storeType === 'DIGITAL'
-                    ? 'Descreve os teus e-books, cursos online, temas ensinados e como o cliente recebe o acesso...'
-                    : 'Descreve os produtos ou serviços que vendes, garantias e diferenciais...'
+                    ? 'Descreve os teus e-books, cursos online, temas ensinados e como o cliente recebe o acesso (mín. 25 caracteres)...'
+                    : 'Descreve os produtos que vendes, garantias, horários e zonas de entrega (mín. 25 caracteres)...'
               }
               className="w-full px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Imagem de Capa / Banner da Loja{' '}
+                <span className="font-normal text-slate-400 dark:text-slate-500">(recomendado)</span>
+              </label>
+              {isSafeImageUrl(bannerUrl) ? (
+                <div className="relative h-28 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                  <img src={bannerUrl} alt="Pré-visualização da capa" className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setBannerUrl('')}
+                    aria-label="Remover capa"
+                    className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-black/80"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <label className="flex flex-col items-center justify-center h-28 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:border-orange-500 cursor-pointer px-4 text-center transition-colors">
+                  <ImagePlus className="w-5 h-5 text-slate-400 mb-1" />
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Carregar Capa (JPG/PNG)
+                  </span>
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                    Comprimida automaticamente para carregamento rápido
+                  </span>
+                  <input type="file" accept="image/*" onChange={handleUploadBanner} className="hidden" />
+                </label>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Logótipo ou Foto de Perfil{' '}
+                <span className="font-normal text-slate-400 dark:text-slate-500">(opcional)</span>
+              </label>
+              {isSafeImageUrl(logoUrl) ? (
+                <div className="relative h-28 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                  <img src={logoUrl} alt="Pré-visualização do logótipo" className="h-24 w-24 rounded-xl object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setLogoUrl('')}
+                    aria-label="Remover logótipo"
+                    className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-black/80"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <label className="flex flex-col items-center justify-center h-28 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:border-orange-500 cursor-pointer px-4 text-center transition-colors">
+                  <ImagePlus className="w-5 h-5 text-slate-400 mb-1" />
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Carregar Logótipo (JPG/PNG)
+                  </span>
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                    Se omitido, geramos um emblema com as iniciais
+                  </span>
+                  <input type="file" accept="image/*" onChange={handleUploadLogo} className="hidden" />
+                </label>
+              )}
+            </div>
           </div>
         </div>
 

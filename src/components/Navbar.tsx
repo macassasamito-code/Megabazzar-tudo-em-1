@@ -44,19 +44,19 @@ export const Navbar: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-[#0B1F3A] dark:bg-[#061224] text-white border-b border-white/10 no-print transition-colors duration-200">
-      <div className="max-w-7xl mx-auto px-2 sm:px-6 h-16 flex items-center justify-between gap-1 sm:gap-5">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-5">
         {/* Zone 1: Single-line Brand Wordmark */}
         <Link
           to="/"
-          className="flex items-center gap-1 sm:gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded-md"
+          className="flex items-center gap-2 whitespace-nowrap shrink-0 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded-md"
         >
           <img
             src={LOGO_URL}
             alt="MEGABAZZAR"
             referrerPolicy="no-referrer"
-            className="h-7 w-7 sm:h-9 sm:w-9 object-contain bg-white rounded-lg p-1"
+            className="h-8 w-8 sm:h-9 sm:w-9 object-contain bg-white rounded-lg p-1"
           />
-          <span className="font-display text-[13px] sm:text-xl font-bold tracking-tight text-white">
+          <span className="font-display text-base sm:text-xl font-bold tracking-tight text-white">
             MEGABAZZAR
           </span>
         </Link>
@@ -133,12 +133,14 @@ export const Navbar: React.FC = () => {
           )}
         </nav>
 
-        {/* Zone 3: Download App + Theme Selector + Cart + Primary Auth/Account Action */}
-        <div className="flex items-center gap-0.5 sm:gap-2 shrink-0">
-          <PWAInstallButton
-            variant="navbar"
-            label="Baixar App"
-          />
+        {/* Zone 3: Desktop actions + clean 44px mobile header controls */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="hidden lg:inline-flex">
+            <PWAInstallButton
+              variant="navbar"
+              label="Baixar App"
+            />
+          </div>
 
           <button
             type="button"
@@ -146,7 +148,7 @@ export const Navbar: React.FC = () => {
             aria-label={isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
             title={isDark ? 'Modo claro' : 'Modo escuro (leitura à noite)'}
             aria-pressed={isDark}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[34px] min-w-[32px] sm:min-h-[38px] sm:min-w-[38px] xl:px-2.5 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 text-slate-100 transition-colors shrink-0"
+            className="hidden lg:inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] xl:px-2.5 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 text-slate-100 transition-colors shrink-0"
           >
             {isDark ? (
               <Sun className="w-4 h-4 text-amber-300 shrink-0" />
@@ -162,9 +164,9 @@ export const Navbar: React.FC = () => {
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label="Abrir carrinho de compras"
-            className="relative inline-flex items-center justify-center min-h-[34px] min-w-[32px] sm:min-h-[40px] sm:min-w-[40px] px-1 sm:px-2 rounded-lg text-slate-100 hover:bg-white/10 transition-colors"
+            className="relative inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-2 rounded-lg text-slate-100 hover:bg-white/10 transition-colors"
           >
-            <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />
+            <ShoppingBag className="w-5 h-5" />
             {totalItems > 0 && (
               <span className="ml-1 text-xs font-mono font-semibold text-orange-400 tabular-nums">
                 {totalItems}
@@ -181,9 +183,9 @@ export const Navbar: React.FC = () => {
                   setAccountOpen(false);
                 }}
                 aria-label="Notificações"
-                className="relative inline-flex items-center justify-center min-h-[34px] min-w-[32px] sm:min-h-[40px] sm:min-w-[40px] px-1 sm:px-2 rounded-lg text-slate-100 hover:bg-white/10 transition-colors"
+                className="relative inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-2 rounded-lg text-slate-100 hover:bg-white/10 transition-colors"
               >
-                <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
+                <Bell className="w-5 h-5" />
                 {unreadCount > 0 && (
                   <span className="ml-1 text-xs font-mono font-bold text-orange-400 tabular-nums">
                     {unreadCount}
@@ -248,7 +250,7 @@ export const Navbar: React.FC = () => {
           )}
 
           {firebaseUser ? (
-            <div className="relative hidden sm:block">
+            <div className="relative hidden lg:block">
               <button
                 type="button"
                 onClick={() => {
@@ -320,10 +322,9 @@ export const Navbar: React.FC = () => {
           ) : (
             <Link
               to="/entrar"
-              className="inline-flex items-center justify-center px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-[11px] sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] sm:min-h-[40px]"
+              className="hidden lg:inline-flex items-center justify-center px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
             >
-              <span className="sm:hidden">Criar Conta</span>
-              <span className="hidden sm:inline">Criar Conta / Entrar</span>
+              Criar Conta / Entrar
             </Link>
           )}
 
@@ -331,27 +332,40 @@ export const Navbar: React.FC = () => {
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
             aria-label="Menu"
-            className="lg:hidden inline-flex items-center justify-center min-h-[34px] min-w-[32px] sm:min-h-[40px] sm:min-w-[40px] rounded-lg text-slate-100 hover:bg-white/10"
+            className="lg:hidden inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-slate-100 hover:bg-white/10"
           >
-            {mobileOpen ? <X className="w-5 h-5 sm:w-6 sm:h-6" /> : <Menu className="w-5 h-5 sm:w-6 sm:h-6" />}
+            {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>
         </div>
       </div>
 
       {/* Mobile Navigation Drawer */}
       {mobileOpen && (
-        <div className="lg:hidden bg-[#0F294D] dark:bg-[#0B172A] border-t border-white/10 px-4 py-4 space-y-1">
-          <div className="pb-2 mb-2 border-b border-white/10 flex items-center justify-between px-3 py-2 rounded-lg bg-white/5">
-            <span className="text-xs font-semibold text-slate-200 flex items-center gap-2">
-              {isDark ? <Moon className="w-4 h-4 text-amber-300" /> : <Sun className="w-4 h-4 text-orange-300" />}
-              {isDark ? 'Tema Escuro (Noite)' : 'Tema Claro (Dia)'}
-            </span>
+        <div className="lg:hidden bg-[#0F294D] dark:bg-[#0B172A] border-t border-white/10 px-4 py-4 space-y-2">
+          {!firebaseUser && (
+            <Link
+              to="/entrar"
+              onClick={() => setMobileOpen(false)}
+              className="flex items-center justify-center w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold transition-colors"
+            >
+              Criar Conta / Entrar
+            </Link>
+          )}
+          <div className="flex items-center gap-2 pb-2 border-b border-white/10">
+            <div className="flex-1">
+              <PWAInstallButton
+                variant="dark"
+                label="Baixar App"
+                className="w-full justify-center min-h-[44px]"
+              />
+            </div>
             <button
               type="button"
               onClick={toggleTheme}
-              className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold text-white transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-3.5 min-h-[44px] rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors shrink-0"
             >
-              {isDark ? 'Mudar para Claro' : 'Ativar Escuro'}
+              {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-orange-300" />}
+              {isDark ? 'Mudar para Claro' : 'Activar Escuro'}
             </button>
           </div>
           <Link

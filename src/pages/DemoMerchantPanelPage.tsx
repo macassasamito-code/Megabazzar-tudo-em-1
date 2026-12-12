@@ -434,7 +434,10 @@ export const DemoMerchantPanelPage: React.FC = () => {
                               className="w-11 h-11 rounded-lg object-cover bg-slate-100 dark:bg-slate-800 shrink-0"
                             />
                             <div className="min-w-0 flex-1">
-                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              <p
+                                title={item.name}
+                                className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug"
+                              >
                                 {item.name}
                               </p>
                               <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -657,7 +660,10 @@ export const DemoMerchantPanelPage: React.FC = () => {
                                 className="w-11 h-11 rounded-lg object-cover bg-slate-100 dark:bg-slate-800 shrink-0"
                               />
                               <div className="min-w-0">
-                                <p className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-xs">
+                                <p
+                                  title={p.name}
+                                  className="font-semibold text-slate-900 dark:text-slate-100 line-clamp-2 max-w-xs leading-snug"
+                                >
                                   {p.name}
                                 </p>
                                 <p className="text-xs text-slate-500 dark:text-slate-400">

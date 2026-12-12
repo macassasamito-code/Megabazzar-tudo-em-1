@@ -109,6 +109,7 @@
       "description": "Product published in a merchant storefront.",
       "type": "object",
       "properties": {
+        "slug": { "type": "string", "maxLength": 160, "pattern": "^[a-z0-9\\-]+$" },
         "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "storeSlug": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
         "storeName": { "type": "string", "maxLength": 100 },

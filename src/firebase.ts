@@ -3,7 +3,16 @@ import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, initializeFirestore, type Firestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const CUSTOM_PRODUCTION_AUTH_DOMAIN = 'megabazzartudoem1.incluarte.online';
+const resolvedAuthDomain =
+  typeof window !== 'undefined' && window.location.hostname === CUSTOM_PRODUCTION_AUTH_DOMAIN
+    ? CUSTOM_PRODUCTION_AUTH_DOMAIN
+    : import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain;
+
+const app = initializeApp({
+  ...firebaseConfig,
+  authDomain: resolvedAuthDomain,
+});
 
 function createFirestoreInstance(): Firestore {
   try {

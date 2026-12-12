@@ -4,7 +4,6 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 import {
   ArrowRight,
   BookOpen,
-  Briefcase,
   CheckCircle2,
   Headphones,
   Laptop,
@@ -14,7 +13,6 @@ import {
   Search,
   ShieldCheck,
   Smartphone,
-  Store as StoreIcon,
   Tag,
   Wrench,
   X,
@@ -39,8 +37,15 @@ import {
   isDemoProductId,
   isDemoStoreSlug,
 } from '../data/inclucomerceDemo';
-import { buildWhatsAppLink, formatMZN, isSafeImageUrl } from '../utils/format';
+import {
+  buildWhatsAppLink,
+  formatMZN,
+  getCanonicalStoreBadge,
+  isSafeImageUrl,
+  sanitizePublicStoreDescription,
+} from '../utils/format';
 import { ProductCard } from '../components/ProductCard';
+import { StoreBannerFallback, StoreLogoFallback } from '../components/StoreMediaFallback';
 
 type CatalogSort = 'featured' | 'price_asc' | 'price_desc' | 'popular';
 type QuickLineFilter =
@@ -125,6 +130,11 @@ export const HomePage: React.FC = () => {
     return m;
   }, [categories]);
 
+  const categoryRecord = useMemo(
+    () => Object.fromEntries(categoryNameMap.entries()),
+    [categoryNameMap]
+  );
+
   const serviceProviders = useMemo<Store[]>(() => {
     const liveServices = liveStores.filter(
       (s) =>
@@ -195,6 +205,15 @@ export const HomePage: React.FC = () => {
     }
     return list;
   }, [products, searchTerm, selectedCategory, selectedProvince, quickLine, sortBy, categoryNameMap]);
+
+  const filteredRealProducts = useMemo(
+    () => filteredProducts.filter((p) => !isDemoProductId(p.id)),
+    [filteredProducts]
+  );
+  const filteredDemoProducts = useMemo(
+    () => filteredProducts.filter((p) => isDemoProductId(p.id)),
+    [filteredProducts]
+  );
 
   const hasActiveFilters =
     Boolean(searchTerm.trim()) ||
@@ -353,7 +372,7 @@ export const HomePage: React.FC = () => {
             <div className="relative h-44 sm:h-48 overflow-hidden bg-slate-900">
               <img
                 src={INCLUCOMERCE_STORE.bannerUrl}
-                alt="Inclucomerce — Loja Modelo de Eletrónica no MEGABAZZAR"
+                alt="Inclucomerce — Loja Modelo de Electrónica no MEGABAZZAR"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
@@ -365,7 +384,7 @@ export const HomePage: React.FC = () => {
                   </p>
                   <h2 className="font-display text-2xl font-bold text-white">Inclucomerce</h2>
                 </div>
-                <span className="text-xs font-mono text-slate-200">/loja/inclucomerce</span>
+                <span className="text-xs font-semibold text-orange-300">Vitrine Exemplo</span>
               </div>
             </div>
 
@@ -389,7 +408,7 @@ export const HomePage: React.FC = () => {
                   className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-semibold transition-colors min-h-[44px] whitespace-nowrap"
                 >
                   <LayoutDashboard className="w-4 h-4" />
-                  Ver Painel
+                  Painel Exemplo
                 </Link>
               </div>
             </div>
@@ -513,24 +532,75 @@ export const HomePage: React.FC = () => {
               </button>
             </div>
           ) : (
-            <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
-              {filteredProducts.map((product) => {
-                const subLabel =
-                  'subcategoryLabel' in product
-                    ? (product as { subcategoryLabel?: string }).subcategoryLabel
-                    : undefined;
-                return (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    categoryName={
-                      subLabel ||
-                      categoryNameMap.get(product.categoryId) ||
-                      (isDemoProductId(product.id) ? 'Eletrónica' : undefined)
-                    }
-                  />
-                );
-              })}
+            <div className="mt-6 space-y-8">
+              {filteredRealProducts.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between gap-3 mb-4">
+                    <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                      Lojas Moçambicanas ({filteredRealProducts.length})
+                    </h3>
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
+                    {filteredRealProducts.map((product) => {
+                      const subLabel =
+                        'subcategoryLabel' in product
+                          ? (product as { subcategoryLabel?: string }).subcategoryLabel
+                          : undefined;
+                      return (
+                        <ProductCard
+                          key={product.id}
+                          product={product}
+                          categoryName={subLabel || categoryNameMap.get(product.categoryId)}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {filteredDemoProducts.length > 0 && (
+                <div
+                  className={
+                    filteredRealProducts.length > 0
+                      ? 'rounded-2xl bg-slate-100/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6'
+                      : ''
+                  }
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                        Catálogo Demonstração · Inclucomerce
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Produtos modelo para experimentar o carrinho e o painel do comerciante.
+                      </p>
+                    </div>
+                    <Link
+                      to="/loja/inclucomerce"
+                      className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline whitespace-nowrap"
+                    >
+                      Ver Loja Exemplo →
+                    </Link>
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
+                    {filteredDemoProducts.map((product) => {
+                      const subLabel =
+                        'subcategoryLabel' in product
+                          ? (product as { subcategoryLabel?: string }).subcategoryLabel
+                          : undefined;
+                      return (
+                        <ProductCard
+                          key={product.id}
+                          product={product}
+                          categoryName={
+                            subLabel || categoryNameMap.get(product.categoryId) || 'Electrónica'
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -577,12 +647,12 @@ export const HomePage: React.FC = () => {
           </div>
 
           {/* Quick Profession Links */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <div className="flex flex-wrap items-center gap-2">
             {SERVICE_PROFESSIONS.slice(0, 10).map((prof) => (
               <Link
                 key={prof.slug}
                 to="/servicos"
-                className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-orange-50 dark:hover:bg-orange-500/15 hover:text-orange-700 dark:hover:text-orange-300 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors"
+                className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-orange-50 dark:hover:bg-orange-500/15 hover:text-orange-700 dark:hover:text-orange-300 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap transition-colors"
               >
                 {prof.name}
               </Link>
@@ -609,9 +679,11 @@ export const HomePage: React.FC = () => {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-[#0B1F3A] to-[#1A3E70] flex items-center justify-center">
-                        <Briefcase className="w-8 h-8 text-white/40" />
-                      </div>
+                      <StoreBannerFallback
+                        name={provider.name}
+                        storeType={provider.storeType}
+                        category={provider.category}
+                      />
                     )}
                   </Link>
                   <div className="p-4 flex-1 flex flex-col">
@@ -620,12 +692,12 @@ export const HomePage: React.FC = () => {
                     </p>
                     <Link
                       to={`/loja/${provider.slug}`}
-                      className="mt-1 font-display text-base font-bold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 line-clamp-1"
+                      className="mt-1 font-display text-base font-bold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 line-clamp-2"
                     >
                       {provider.name}
                     </Link>
                     <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                      {provider.description}
+                      {sanitizePublicStoreDescription(provider)}
                     </p>
                     <div className="mt-auto pt-3 flex items-center justify-between gap-2 text-xs">
                       <Link
@@ -727,7 +799,11 @@ export const HomePage: React.FC = () => {
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
                     ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-[#0B1F3A] to-[#1A3E70]" />
+                      <StoreBannerFallback
+                        name={store.name}
+                        storeType={store.storeType}
+                        category={store.category}
+                      />
                     )}
                   </Link>
                   <div className="p-5 flex-1 flex flex-col">
@@ -741,25 +817,31 @@ export const HomePage: React.FC = () => {
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <StoreIcon className="w-5 h-5 text-[#0B1F3A] dark:text-slate-200" />
+                          <StoreLogoFallback
+                            name={store.name}
+                            storeType={store.storeType}
+                            category={store.category}
+                          />
                         )}
                       </div>
                       <div className="min-w-0">
                         <Link
                           to={`/loja/${store.slug}`}
-                          className="font-display text-lg font-bold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 block truncate"
+                          className="font-display text-lg font-bold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 block line-clamp-2 leading-snug"
                         >
                           {store.name}
                         </Link>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                           {store.province}
-                          {demo ? ' · Loja Demonstração' : ` · ${categoryNameMap.get(store.category) || store.category}`}
+                          {demo
+                            ? ' · Loja Demonstração'
+                            : ` · ${getCanonicalStoreBadge(store, categoryRecord)}`}
                         </p>
                       </div>
                     </div>
 
                     <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
-                      {store.description}
+                      {sanitizePublicStoreDescription(store, categoryNameMap.get(store.category))}
                     </p>
 
                     <div className="mt-auto pt-4 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800">
@@ -775,11 +857,11 @@ export const HomePage: React.FC = () => {
                           className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:text-orange-700 inline-flex items-center gap-1"
                         >
                           <LayoutDashboard className="w-3.5 h-3.5" />
-                          Ver Painel
+                          Painel Exemplo
                         </Link>
                       ) : (
-                        <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
-                          /loja/{store.slug}
+                        <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                          Vitrine Activa
                         </span>
                       )}
                     </div>
@@ -824,7 +906,7 @@ export const HomePage: React.FC = () => {
                   to="/painel-demo"
                   className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold text-center transition-colors"
                 >
-                  Explorar Painel Exemplo
+                  Painel Exemplo
                 </Link>
               </div>
             </div>

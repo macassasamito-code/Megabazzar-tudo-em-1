@@ -35,7 +35,6 @@ import { fetchStorePortfolio } from '../services/firestoreService';
 import {
   DEFAULT_CATEGORIES,
   getServiceProfessionName,
-  STORE_OFFER_TYPE_LABELS,
   STORE_STATUS_LABELS,
   SUBSCRIPTION_STATUS_LABELS,
   type Product,
@@ -52,8 +51,16 @@ import {
   isDemoStoreSlug,
   type InclucomerceSubcategory,
 } from '../data/inclucomerceDemo';
-import { buildWhatsAppLink, formatDateMZ, formatMZN, isSafeImageUrl } from '../utils/format';
+import {
+  buildWhatsAppLink,
+  formatDateMZ,
+  formatMZN,
+  getCanonicalStoreBadge,
+  isSafeImageUrl,
+  sanitizePublicStoreDescription,
+} from '../utils/format';
 import { ProductCard } from '../components/ProductCard';
+import { StoreBannerFallback, StoreLogoFallback } from '../components/StoreMediaFallback';
 
 export const StorefrontPage: React.FC = () => {
   const { storeSlug } = useParams<{ storeSlug: string }>();
@@ -241,8 +248,8 @@ export const StorefrontPage: React.FC = () => {
 
   const isPubliclyActive =
     store.status === 'APPROVED' && store.subscriptionStatus === 'ACTIVE';
-  const categoryName =
-    DEFAULT_CATEGORIES.find((c) => c.slug === store.category)?.name || store.category;
+  const categoryMap = Object.fromEntries(DEFAULT_CATEGORIES.map((c) => [c.slug, c.name]));
+  const categoryName = categoryMap[store.category] || store.category;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 pb-20 lg:pb-16 transition-colors duration-200">
@@ -269,7 +276,7 @@ export const StorefrontPage: React.FC = () => {
             >
               <LayoutDashboard className="w-4 h-4 text-orange-400" />
               {isInclucomerceDemo
-                ? 'Ver Painel desta Loja →'
+                ? 'Painel Exemplo →'
                 : merchantStore?.status === 'PENDING_APPROVAL'
                   ? 'Pedido de Loja Pendente →'
                   : merchantStore
@@ -301,7 +308,7 @@ export const StorefrontPage: React.FC = () => {
 
       {/* Storefront Banner & Identity */}
       <section className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-        <div className="h-48 sm:h-64 bg-[#0B1F3A] relative overflow-hidden">
+        <div className="h-44 sm:h-60 bg-[#0B1F3A] relative overflow-hidden">
           {isSafeImageUrl(store.bannerUrl) ? (
             <img
               src={store.bannerUrl}
@@ -310,15 +317,19 @@ export const StorefrontPage: React.FC = () => {
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full bg-gradient-to-br from-[#0B1F3A] via-[#112C52] to-[#1A3E70]" />
+            <StoreBannerFallback
+              name={store.name}
+              storeType={store.storeType}
+              category={store.category}
+            />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 -mt-12 relative z-10">
-            <div className="flex items-end gap-4">
-              <div className="w-24 h-24 rounded-2xl bg-[#0B1F3A] border-4 border-white dark:border-slate-900 shadow-lg overflow-hidden flex items-center justify-center shrink-0">
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-5 pt-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0">
+              <div className="-mt-14 sm:-mt-16 relative z-10 w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-[#0B1F3A] border-4 border-white dark:border-slate-900 shadow-lg overflow-hidden flex items-center justify-center shrink-0">
                 {isSafeImageUrl(store.logoUrl) ? (
                   <img
                     src={store.logoUrl}
@@ -327,39 +338,40 @@ export const StorefrontPage: React.FC = () => {
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <span className="font-display text-2xl font-extrabold text-white tracking-tight">
-                    {store.name.slice(0, 2).toUpperCase()}
-                  </span>
+                  <StoreLogoFallback
+                    name={store.name}
+                    storeType={store.storeType}
+                    category={store.category}
+                    className="text-2xl"
+                  />
                 )}
               </div>
-              <div className="pb-1">
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+              <div className="min-w-0">
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white leading-tight break-words">
                   {store.name}
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
-                  {store.serviceCategory
-                    ? getServiceProfessionName(store.serviceCategory)
-                    : categoryName}{' '}
-                  · {store.province} · {store.location}
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">
+                  {getCanonicalStoreBadge(store, categoryMap)} · {store.province}
+                  {store.location ? ` · ${store.location}` : ''}
                 </p>
-                {(store.storeType || store.serviceRateLabel || store.serviceExperience) && (
+                {(store.serviceRateLabel || store.serviceExperience) && (
                   <p className="text-xs text-orange-600 dark:text-orange-400 font-semibold mt-1">
-                    {store.storeType ? STORE_OFFER_TYPE_LABELS[store.storeType] : ''}
-                    {store.serviceRateLabel ? ` · ${store.serviceRateLabel}` : ''}
-                    {store.serviceExperience ? ` · ${store.serviceExperience}` : ''}
+                    {store.serviceRateLabel}
+                    {store.serviceRateLabel && store.serviceExperience ? ' · ' : ''}
+                    {store.serviceExperience}
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               {isInclucomerceDemo && (
                 <Link
                   to="/painel-demo"
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors min-h-[44px]"
                 >
                   <LayoutDashboard className="w-4 h-4" />
-                  Ver Painel do Comerciante
+                  Painel Exemplo
                 </Link>
               )}
               {store.whatsapp && (
@@ -389,7 +401,7 @@ export const StorefrontPage: React.FC = () => {
           </div>
 
           <p className="mt-5 text-sm sm:text-base text-slate-700 dark:text-slate-300 max-w-3xl leading-relaxed">
-            {store.description}
+            {sanitizePublicStoreDescription(store, categoryName)}
           </p>
 
           <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5 border-t border-slate-100 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-300">
@@ -554,9 +566,49 @@ export const StorefrontPage: React.FC = () => {
               </div>
             </div>
 
-            {filteredProducts.length === 0 ? (
-              <div className="mt-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                Nenhum produto encontrado nesta loja com os filtros actuais.
+            {products.length === 0 ? (
+              <div className="mt-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-3">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  Esta loja ainda não tem produtos publicados.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {store.whatsapp && (
+                    <a
+                      href={buildWhatsAppLink(
+                        store.whatsapp,
+                        `Olá ${store.name}, vi a vossa loja no MEGABAZZAR e gostaria de saber quais produtos têm disponíveis.`
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      Perguntar no WhatsApp
+                    </a>
+                  )}
+                  <Link
+                    to="/lojas"
+                    className="inline-flex items-center px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    Ver outras lojas
+                  </Link>
+                </div>
+              </div>
+            ) : filteredProducts.length === 0 ? (
+              <div className="mt-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-3">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  Nenhum produto encontrado nesta loja com os filtros actuais.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStoreSearch('');
+                    setSubFilter('all');
+                  }}
+                  className="inline-flex items-center px-4 py-2 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-xs font-semibold"
+                >
+                  Limpar filtros
+                </button>
               </div>
             ) : (
               <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">

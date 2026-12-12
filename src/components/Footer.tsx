@@ -29,7 +29,7 @@ export const Footer: React.FC = () => {
             serviços com 0% de comissão e pagamento directo via M-Pesa, e-Mola e mKesh.
           </p>
           <div className="pt-1">
-            <PWAInstallButton variant="dark" />
+            <PWAInstallButton variant="dark" label="Baixar App" />
           </div>
         </div>
 

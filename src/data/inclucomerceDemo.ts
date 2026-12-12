@@ -72,9 +72,9 @@ export const INCLUCOMERCE_STORE: Store & { isDemo: true } = {
   bannerUrl: INCLUCOMERCE_IMAGES.banner,
   description:
     'Loja modelo de demonstração no MEGABAZZAR especializada em auriculares sem fios, smartphones 5G/4G, computadores e produtos digitais (e-books e cursos) para todo Moçambique. Criada para mostrar a clientes e comerciantes como funciona uma loja independente e o respectivo painel de gestão.',
-  contactPhone: '87 65 68 561',
+  contactPhone: '84 000 0101',
   contactEmail: 'contacto@inclucomerce.demo.mz',
-  whatsapp: '87 65 68 561',
+  whatsapp: '84 000 0101',
   province: 'Maputo Cidade',
   city: 'Maputo',
   location: 'Av. Eduardo Mondlane, Baixa · Maputo',
@@ -205,6 +205,7 @@ export const INCLUCOMERCE_PAYMENT_ACCOUNTS: MerchantPaymentAccount = {
 export const INCLUCOMERCE_PRODUCTS: DemoProduct[] = [
   {
     id: 'demo-inc-auriculares-anc',
+    slug: 'auriculares-over-ear-studio-anc-pro',
     storeId: INCLUCOMERCE_SLUG,
     storeSlug: INCLUCOMERCE_SLUG,
     storeName: 'Inclucomerce',
@@ -231,6 +232,7 @@ export const INCLUCOMERCE_PRODUCTS: DemoProduct[] = [
   },
   {
     id: 'demo-inc-auriculares-tws',
+    slug: 'auriculares-sem-fios-sonic-tws-mini',
     storeId: INCLUCOMERCE_SLUG,
     storeSlug: INCLUCOMERCE_SLUG,
     storeName: 'Inclucomerce',
@@ -257,6 +259,7 @@ export const INCLUCOMERCE_PRODUCTS: DemoProduct[] = [
   },
   {
     id: 'demo-inc-smartphone-pro',
+    slug: 'smartphone-apex-pro-5g-256gb',
     storeId: INCLUCOMERCE_SLUG,
     storeSlug: INCLUCOMERCE_SLUG,
     storeName: 'Inclucomerce',
@@ -283,6 +286,7 @@ export const INCLUCOMERCE_PRODUCTS: DemoProduct[] = [
   },
   {
     id: 'demo-inc-smartphone-lite',
+    slug: 'smartphone-pulse-4g-dual-sim-128gb',
     storeId: INCLUCOMERCE_SLUG,
     storeSlug: INCLUCOMERCE_SLUG,
     storeName: 'Inclucomerce',
@@ -309,6 +313,7 @@ export const INCLUCOMERCE_PRODUCTS: DemoProduct[] = [
   },
   {
     id: 'demo-inc-portatil-ultra',
+    slug: 'portatil-airbook-ultra-14-core-i7',
     storeId: INCLUCOMERCE_SLUG,
     storeSlug: INCLUCOMERCE_SLUG,
     storeName: 'Inclucomerce',
@@ -335,6 +340,7 @@ export const INCLUCOMERCE_PRODUCTS: DemoProduct[] = [
   },
   {
     id: 'demo-inc-desktop-aio',
+    slug: 'computador-all-in-one-studio-24',
     storeId: INCLUCOMERCE_SLUG,
     storeSlug: INCLUCOMERCE_SLUG,
     storeName: 'Inclucomerce',
@@ -361,6 +367,7 @@ export const INCLUCOMERCE_PRODUCTS: DemoProduct[] = [
   },
   {
     id: 'demo-inc-ebook-vendas-mz',
+    slug: 'ebook-guia-pratico-de-vendas-online-mocambique',
     storeId: INCLUCOMERCE_SLUG,
     storeSlug: INCLUCOMERCE_SLUG,
     storeName: 'Inclucomerce',
@@ -390,6 +397,7 @@ export const INCLUCOMERCE_PRODUCTS: DemoProduct[] = [
   },
   {
     id: 'demo-inc-curso-marketing',
+    slug: 'curso-online-marketing-digital-gestao-lojas',
     storeId: INCLUCOMERCE_SLUG,
     storeSlug: INCLUCOMERCE_SLUG,
     storeName: 'Inclucomerce',
@@ -558,4 +566,10 @@ export function isDemoProductId(id?: string | null): boolean {
 export function getDemoProductById(id?: string | null): DemoProduct | undefined {
   if (!id) return undefined;
   return INCLUCOMERCE_PRODUCTS.find((p) => p.id === id);
+}
+
+export function getDemoProductByIdOrSlug(slugOrId?: string | null): DemoProduct | undefined {
+  if (!slugOrId) return undefined;
+  const clean = slugOrId.trim().toLowerCase();
+  return INCLUCOMERCE_PRODUCTS.find((p) => p.id === slugOrId || p.slug === clean);
 }
