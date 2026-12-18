@@ -82,7 +82,7 @@ interface AuthContextValue {
   loading: boolean;
   isAdmin: boolean;
   isMerchant: boolean;
-  signInWithGoogle: (intendedRole?: 'CUSTOMER' | 'MERCHANT') => Promise<void>;
+  signInWithGoogle: (intendedRole?: 'CUSTOMER' | 'MERCHANT') => Promise<'signed_in' | 'redirected'>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (params: {
     fullName: string;
@@ -147,6 +147,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const buildFallbackProfile = useCallback(
+    (
+      user: FirebaseUser,
+      adminFlag: boolean,
+      intendedRole: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER'
+    ): UserProfile => {
+      const pending = consumePendingProfile(user.uid);
+      const resolvedName = (
+        pending?.fullName ||
+        user.displayName ||
+        user.email?.split('@')[0] ||
+        'Utilizador MEGABAZZAR'
+      ).trim();
+      return {
+        uid: user.uid,
+        fullName: (resolvedName || 'Utilizador MEGABAZZAR').slice(0, 120),
+        email: (user.email || '').trim().slice(0, 160),
+        phone: (pending?.phone || '').trim().slice(0, 30),
+        role: adminFlag ? 'SUPER_ADMIN' : pending?.role || intendedRole || 'CUSTOMER',
+        province: 'Maputo Cidade',
+        city: 'Maputo',
+        favoriteProductIds: [],
+      };
+    },
+    []
+  );
+
+  const resolveAdminFlag = useCallback(async (user: FirebaseUser): Promise<boolean> => {
+    if (user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
+      return true;
+    }
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+      return adminSnap.exists();
+    } catch {
+      return false;
+    }
+  }, []);
+
   const syncUserDocument = useCallback(
     async (
       user: FirebaseUser,
@@ -181,16 +220,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const initialRole: UserRole = adminFlag
           ? 'SUPER_ADMIN'
           : pending?.role || intendedRole || 'CUSTOMER';
-        const resolvedName =
+        const resolvedName = (
           pending?.fullName ||
           user.displayName ||
           user.email?.split('@')[0] ||
-          'Utilizador MEGABAZZAR';
+          'Utilizador MEGABAZZAR'
+        ).trim();
         const newProfile: UserProfile = {
           uid: user.uid,
-          fullName: resolvedName.slice(0, 120),
-          email: (user.email || '').slice(0, 160),
-          phone: (pending?.phone || '').slice(0, 30),
+          fullName: (resolvedName || 'Utilizador MEGABAZZAR').slice(0, 120),
+          email: (user.email || '').trim().slice(0, 160),
+          phone: (pending?.phone || '').trim().slice(0, 30),
           role: initialRole,
           province: 'Maputo Cidade',
           city: 'Maputo',
@@ -215,12 +255,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const ensureGoogleProfileSynced = useCallback(
     async (user: FirebaseUser, intendedRole: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER') => {
       if (!user.emailVerified) return;
-      const adminFlag = user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
-      const synced = await syncUserDocument(user, adminFlag, intendedRole);
-      setProfile(synced);
-      await refreshMerchantStore();
+      const adminFlag = await resolveAdminFlag(user);
+      setIsAdmin(adminFlag);
+      try {
+        const synced = await syncUserDocument(user, adminFlag, intendedRole);
+        setProfile(synced);
+        if (adminFlag) {
+          await initializePlatformDefaultsIfAdmin();
+          await refreshSettings();
+        }
+        await refreshMerchantStore();
+      } catch (error) {
+        console.warn('Google profile sync notice:', error);
+        setProfile((prev) => prev || buildFallbackProfile(user, adminFlag, intendedRole));
+      } finally {
+        setFirebaseUser(user);
+      }
     },
-    [refreshMerchantStore, syncUserDocument]
+    [buildFallbackProfile, refreshMerchantStore, refreshSettings, resolveAdminFlag, syncUserDocument]
   );
 
   useEffect(() => {
@@ -266,32 +318,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      setFirebaseUser(user);
-
       try {
-        let adminFlag = user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
-
-        if (!adminFlag) {
-          try {
-            const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-            if (adminSnap.exists()) adminFlag = true;
-          } catch {
-            // Non-admin user
-          }
-        }
+        const adminFlag = await resolveAdminFlag(user);
         setIsAdmin(adminFlag);
 
         let intendedRole: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER';
         try {
-          if (sessionStorage.getItem(REDIRECT_ROLE_KEY) === 'MERCHANT') {
+          const storedRole = sessionStorage.getItem(REDIRECT_ROLE_KEY);
+          if (storedRole === 'MERCHANT') {
             intendedRole = 'MERCHANT';
+          }
+          if (storedRole) {
+            sessionStorage.removeItem(REDIRECT_ROLE_KEY);
           }
         } catch {
           // Ignore storage error
         }
 
-        const syncedProfile = await syncUserDocument(user, adminFlag, intendedRole);
-        setProfile(syncedProfile);
+        try {
+          const syncedProfile = await syncUserDocument(user, adminFlag, intendedRole);
+          setProfile(syncedProfile);
+        } catch (syncError) {
+          console.warn('Auth profile sync notice:', syncError);
+          setProfile((prev) => prev || buildFallbackProfile(user, adminFlag, intendedRole));
+        }
 
         if (adminFlag) {
           await initializePlatformDefaultsIfAdmin();
@@ -300,14 +350,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         await refreshMerchantStore();
       } catch (error) {
-        console.error('Auth sync error:', error);
+        console.warn('Auth sync notice:', error);
       } finally {
+        setFirebaseUser(user);
         setLoading(false);
       }
     });
 
     return () => unsub();
-  }, [refreshMerchantStore, refreshSettings, syncUserDocument]);
+  }, [buildFallbackProfile, refreshMerchantStore, refreshSettings, resolveAdminFlag, syncUserDocument]);
 
   // Real-time notifications listener
   useEffect(() => {
@@ -340,7 +391,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsub();
   }, [firebaseUser, isAdmin]);
 
-  const signInWithGoogle = async (intendedRole: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER') => {
+  const signInWithGoogle = async (
+    intendedRole: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER'
+  ): Promise<'signed_in' | 'redirected'> => {
     try {
       try {
         sessionStorage.setItem(REDIRECT_ROLE_KEY, intendedRole);
@@ -354,6 +407,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch {
         // Ignore storage limitations
       }
+      return 'signed_in';
     } catch (error: unknown) {
       const code = (error as { code?: string })?.code || '';
       const isTopWindow = typeof window !== 'undefined' && window.self === window.top;
@@ -362,7 +416,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
       ) {
         await signInWithRedirect(auth, googleProvider);
-        return;
+        return 'redirected';
+      }
+      try {
+        sessionStorage.removeItem(REDIRECT_ROLE_KEY);
+      } catch {
+        // Ignore storage limitations
       }
       throw error;
     }
@@ -408,13 +467,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     phone: string;
     role: 'CUSTOMER' | 'MERCHANT';
   }) => {
-    const cred = await createUserWithEmailAndPassword(auth, params.email.trim(), params.password);
-    await updateProfile(cred.user, { displayName: params.fullName.trim() });
+    const cleanName = params.fullName.trim();
+    const cleanEmail = params.email.trim();
+    const cleanPhone = params.phone.trim();
+
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, params.password);
+    // Persist intended profile metadata before optional follow-up calls that might transiently fail
     savePendingProfile(cred.user.uid, {
-      fullName: params.fullName.trim(),
-      phone: params.phone.trim(),
+      fullName: cleanName,
+      phone: cleanPhone,
       role: params.role,
     });
+    try {
+      await updateProfile(cred.user, { displayName: cleanName });
+    } catch (profileErr) {
+      console.warn('Could not update displayName during registration:', profileErr);
+    }
     await sendEmailVerification(cred.user);
     const needsVerification = !cred.user.emailVerified;
     if (needsVerification) {

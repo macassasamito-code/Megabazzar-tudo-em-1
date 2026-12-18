@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { LOGO_URL } from '../components/Navbar';
+import { mapFirebaseAuthError } from '../utils/authErrors';
 
 type AuthMode = 'register' | 'login' | 'reset';
 
@@ -50,6 +51,7 @@ export const AuthPage: React.FC = () => {
   const {
     firebaseUser,
     merchantStore,
+    isAdmin,
     loading: authLoading,
     signInWithGoogle,
     signInWithEmail,
@@ -69,6 +71,7 @@ export const AuthPage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
   const [needsVerificationRetry, setNeedsVerificationRetry] = useState(false);
+  const [googleOnlyHint, setGoogleOnlyHint] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
@@ -77,6 +80,7 @@ export const AuthPage: React.FC = () => {
       if (redirect === '/abrir-loja' && merchantStore) return '/comerciante';
       return redirect;
     }
+    if (isAdmin) return '/admin';
     if (merchantStore) return '/comerciante';
     return role === 'MERCHANT' ? '/abrir-loja' : '/';
   };
@@ -86,102 +90,45 @@ export const AuthPage: React.FC = () => {
       navigate(resolveDestination(), { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, firebaseUser, merchantStore]);
+  }, [authLoading, firebaseUser, merchantStore, isAdmin]);
 
-  const mapAuthError = (err: unknown): { message: string; unverified?: boolean } => {
-    const msg = err instanceof Error ? err.message : String(err);
-    const code = (err as { code?: string })?.code || msg;
-
-    if (msg === 'AUTH_EMAIL_NOT_VERIFIED') {
-      return {
-        message:
-          'O teu email ainda não foi verificado. Confirma o link enviado para a tua caixa de entrada (ou Spam), ou entra com o teu Gmail abaixo.',
-        unverified: true,
-      };
-    }
-    if (code.includes('auth/operation-not-allowed')) {
-      return {
-        message:
-          'O provedor Email/Palavra-passe precisa de ser activado na Consola Firebase (Authentication → Sign-in method → Email/Password). Enquanto não activas, podes usar o botão "Entrar com Gmail" abaixo.',
-      };
-    }
+  const mapAuthError = (err: unknown) => {
+    const mapped = mapFirebaseAuthError(err);
     if (
-      msg === 'AUTH_GOOGLE_ONLY_ACCOUNT' ||
-      code.includes('auth/account-exists-with-different-credential')
+      mapped.code !== 'auth/popup-closed-by-user' &&
+      mapped.code !== 'AUTH_EMAIL_NOT_VERIFIED' &&
+      mapped.code !== 'AUTH_GOOGLE_ONLY_ACCOUNT'
     ) {
-      return {
-        message:
-          'Esta conta foi criada com Google. Usa o botão Entrar com Gmail ou define uma palavra-passe em Esqueci a palavra-passe.',
-      };
+      console.warn('Auth error:', mapped.code, err);
     }
-    if (
-      code.includes('auth/invalid-credential') ||
-      code.includes('auth/wrong-password') ||
-      code.includes('auth/user-not-found')
-    ) {
-      return { message: 'Email ou palavra-passe incorrectos. Verifica os dados e tenta novamente.' };
-    }
-    if (code.includes('auth/invalid-email')) {
-      return { message: 'Endereço de email inválido.' };
-    }
-    if (code.includes('auth/weak-password')) {
-      return { message: 'A palavra-passe deve ter pelo menos 6 caracteres.' };
-    }
-    if (code.includes('auth/email-already-in-use')) {
-      return {
-        message:
-          'Este email já tem conta. Muda para "Já tenho conta" ou usa o botão Gmail abaixo.',
-      };
-    }
-    if (code.includes('auth/too-many-requests')) {
-      return {
-        message:
-          'Muitas tentativas seguidas. Aguarda alguns minutos ou entra directamente com Gmail.',
-      };
-    }
-    if (code.includes('auth/network-request-failed')) {
-      return {
-        message:
-          'Falha de rede ao contactar o serviço de autenticação. Verifica a tua ligação à internet, desactiva temporariamente bloqueadores de anúncios/VPN e tenta novamente.',
-      };
-    }
-    if (code.includes('auth/popup-blocked')) {
-      return {
-        message:
-          'O navegador bloqueou a janela do Gmail/Google. Permite pop-ups para este site e tenta novamente.',
-      };
-    }
-    if (
-      code.includes('auth/popup-closed-by-user') ||
-      code.includes('auth/cancelled-popup-request')
-    ) {
-      return { message: 'A janela de acesso com Gmail foi fechada antes de concluir.' };
-    }
-    return { message: 'Não foi possível concluir o acesso. Tenta novamente ou entra com Gmail.' };
+    return mapped;
   };
 
   const handleGoogle = async () => {
     setError(null);
     setInfo(null);
     setNeedsVerificationRetry(false);
+    setGoogleOnlyHint(false);
     setBusy(true);
     try {
-      await signInWithGoogle(role);
-      navigate(resolveDestination());
+      const status = await signInWithGoogle(role);
+      if (status === 'redirected') {
+        return;
+      }
+      setBusy(false);
     } catch (err) {
       const mapped = mapAuthError(err);
       setError(mapped.message);
-    } finally {
       setBusy(false);
     }
   };
 
   const handleResendVerification = async () => {
-    if (!email || !password) return;
+    if (!email.trim() || !password) return;
     setResending(true);
     setError(null);
     try {
-      await resendVerificationEmail(email, password);
+      await resendVerificationEmail(email.trim(), password);
       setNeedsVerificationRetry(false);
       setInfo(
         'Reenviámos o link de verificação para o teu email! Confirma na tua caixa de entrada ou Spam.'
@@ -198,23 +145,42 @@ export const AuthPage: React.FC = () => {
     setError(null);
     setInfo(null);
     setNeedsVerificationRetry(false);
+    setGoogleOnlyHint(false);
+    const cleanEmail = email.trim();
+    const cleanName = fullName.trim();
+    const cleanPhone = phone.trim();
+
+    if (!cleanEmail) {
+      setError('Introduz um endereço de email válido.');
+      return;
+    }
+
     setBusy(true);
     try {
       if (mode === 'login') {
-        await signInWithEmail(email, password);
-        navigate(resolveDestination());
+        await signInWithEmail(cleanEmail, password);
+        // Navigation is handled cleanly by the useEffect once auth/admin/store state resolves
       } else if (mode === 'register') {
-        const res = await registerWithEmail({ fullName, email, password, phone, role });
+        if (!cleanName) {
+          setError('Introduz o teu nome completo.');
+          setBusy(false);
+          return;
+        }
+        const res = await registerWithEmail({
+          fullName: cleanName,
+          email: cleanEmail,
+          password,
+          phone: cleanPhone,
+          role,
+        });
         if (res.needsVerification) {
           setInfo(
             'Conta criada! Enviámos um link de verificação para o teu email. Confirma-o para entrares (ou entra já com Gmail abaixo).'
           );
           setMode('login');
-        } else {
-          navigate(resolveDestination());
         }
       } else {
-        await resetPassword(email);
+        await resetPassword(cleanEmail);
         setInfo('Enviámos um link de recuperação de palavra-passe para o teu email.');
         setMode('login');
       }
@@ -222,6 +188,7 @@ export const AuthPage: React.FC = () => {
       const mapped = mapAuthError(err);
       setError(mapped.message);
       setNeedsVerificationRetry(Boolean(mapped.unverified));
+      setGoogleOnlyHint(Boolean(mapped.googleOnly));
     } finally {
       setBusy(false);
     }
@@ -462,7 +429,7 @@ export const AuthPage: React.FC = () => {
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{error}</span>
               </div>
-              {needsVerificationRetry && email && password && (
+              {needsVerificationRetry && email.trim() && password && (
                 <button
                   type="button"
                   disabled={resending}
@@ -471,6 +438,19 @@ export const AuthPage: React.FC = () => {
                 >
                   <Send className="w-3 h-3" />
                   {resending ? 'A reenviar...' : 'Reenviar email de verificação'}
+                </button>
+              )}
+              {googleOnlyHint && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('reset');
+                    setError(null);
+                    setGoogleOnlyHint(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 text-[11px] font-semibold hover:bg-red-100 dark:hover:bg-red-950 transition-colors"
+                >
+                  Definir palavra-passe para esta conta
                 </button>
               )}
             </div>
@@ -531,6 +511,9 @@ export const AuthPage: React.FC = () => {
                   type="email"
                   required
                   autoComplete="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="seuemail@gmail.com"

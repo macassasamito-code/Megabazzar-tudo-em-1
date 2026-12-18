@@ -37,6 +37,7 @@ import {
   slugifyStore,
   validateStoreDescription,
 } from '../utils/format';
+import { mapFirebaseAuthError } from '../utils/authErrors';
 
 const OFFER_TYPE_OPTIONS: {
   value: StoreOfferType;
@@ -430,9 +431,10 @@ export const MerchantRegisterPage: React.FC = () => {
                 setError(null);
                 setQuickSigningIn(true);
                 try {
-                  await signInWithGoogle('MERCHANT');
-                } catch {
-                  setError('Não foi possível abrir o acesso com Gmail. Usa o botão de Email ao lado.');
+                  const status = await signInWithGoogle('MERCHANT');
+                  if (status === 'redirected') return;
+                } catch (err) {
+                  setError(mapFirebaseAuthError(err).message);
                 } finally {
                   setQuickSigningIn(false);
                 }

@@ -33,6 +33,7 @@ import {
   isDemoStoreSlug,
 } from '../data/inclucomerceDemo';
 import { formatMZN, getSafeMerchantPhone } from '../utils/format';
+import { mapFirebaseAuthError } from '../utils/authErrors';
 
 interface PerStoreCheckoutState {
   deliveryMethod: DeliveryMethod;
@@ -277,9 +278,10 @@ export const CheckoutPage: React.FC = () => {
     setError(null);
     setQuickSigningIn(true);
     try {
-      await signInWithGoogle('CUSTOMER');
-    } catch {
-      setError('Não foi possível abrir o login Google. Podes tentar novamente ou usar email.');
+      const status = await signInWithGoogle('CUSTOMER');
+      if (status === 'redirected') return;
+    } catch (err) {
+      setError(mapFirebaseAuthError(err).message);
     } finally {
       setQuickSigningIn(false);
     }
