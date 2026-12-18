@@ -160,6 +160,7 @@ app.use(['/__/auth', '/__/firebase'], async (req, res) => {
         lower === 'host' ||
         lower === 'connection' ||
         lower === 'content-length' ||
+        lower === 'accept-encoding' ||
         value === undefined
       ) {
         continue;
@@ -185,10 +186,17 @@ app.use(['/__/auth', '/__/firebase'], async (req, res) => {
       redirect: 'manual',
     });
 
+    res.removeHeader('X-Frame-Options');
     res.status(upstream.status);
     upstream.headers.forEach((value, key) => {
       const lower = key.toLowerCase();
-      if (lower === 'transfer-encoding' || lower === 'content-encoding' || lower === 'connection') {
+      if (
+        lower === 'transfer-encoding' ||
+        lower === 'content-encoding' ||
+        lower === 'content-length' ||
+        lower === 'connection' ||
+        lower === 'set-cookie'
+      ) {
         return;
       }
       res.setHeader(key, value);

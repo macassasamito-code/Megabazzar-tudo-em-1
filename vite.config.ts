@@ -60,6 +60,9 @@ export default defineConfig(async () => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          navigateFallbackDenylist: [/^\/__\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           runtimeCaching: [

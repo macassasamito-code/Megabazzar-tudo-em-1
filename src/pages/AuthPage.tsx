@@ -140,7 +140,10 @@ export const AuthPage: React.FC = () => {
       };
     }
     if (code.includes('auth/network-request-failed')) {
-      return { message: 'Sem ligação estável à internet. Verifica a tua rede e tenta novamente.' };
+      return {
+        message:
+          'Falha de rede ao contactar o serviço de autenticação. Verifica a tua ligação à internet, desactiva temporariamente bloqueadores de anúncios/VPN e tenta novamente.',
+      };
     }
     if (code.includes('auth/popup-blocked')) {
       return {
