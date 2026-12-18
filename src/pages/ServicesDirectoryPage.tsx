@@ -69,6 +69,15 @@ export const ServicesDirectoryPage: React.FC = () => {
     return [...liveProviders, ...demos];
   }, [liveProviders]);
 
+  const activeProfessions = useMemo(() => {
+    const counts = new Set(
+      allProviders
+        .map((p) => (p.serviceCategory || '').toLowerCase())
+        .filter(Boolean)
+    );
+    return SERVICE_PROFESSIONS.filter((prof) => counts.has(prof.slug.toLowerCase()));
+  }, [allProviders]);
+
   const allPortfolio = useMemo<ServicePortfolioItem[]>(() => {
     return [...livePortfolio, ...DEMO_SERVICE_PORTFOLIO];
   }, [livePortfolio]);
@@ -133,7 +142,7 @@ export const ServicesDirectoryPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-3 shrink-0">
               {merchantStore ? (
                 <Link
-                  to="/comerciante"
+                  to="/painel"
                   className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors min-h-[44px] whitespace-nowrap"
                 >
                   <Wrench className="w-4 h-4" />
@@ -151,7 +160,7 @@ export const ServicesDirectoryPage: React.FC = () => {
               <Link
                 to={
                   merchantStore
-                    ? '/comerciante?tab=portfolio'
+                    ? '/painel/produtos'
                     : firebaseUser
                       ? '/abrir-loja?tipo=servicos'
                       : `/entrar?tipo=comerciante&redirect=${encodeURIComponent('/abrir-loja?tipo=servicos')}`
@@ -204,12 +213,12 @@ export const ServicesDirectoryPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Interactive Profession Filter Bar */}
-          <div className="mt-5 flex flex-wrap items-center gap-2">
+          {/* Interactive Profession Filter Bar (only specialties with providers) */}
+          <div className="mt-5 flex flex-nowrap md:flex-wrap items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
             <button
               type="button"
               onClick={() => setSelectedProfession('all')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`px-3.5 py-2 min-h-[44px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 selectedProfession === 'all'
                   ? 'bg-orange-500 text-white'
                   : 'bg-white/10 hover:bg-white/15 text-slate-200'
@@ -217,14 +226,14 @@ export const ServicesDirectoryPage: React.FC = () => {
             >
               Todas as Profissões
             </button>
-            {SERVICE_PROFESSIONS.map((prof) => (
+            {activeProfessions.map((prof) => (
               <button
                 key={prof.slug}
                 type="button"
                 onClick={() =>
                   setSelectedProfession(selectedProfession === prof.slug ? 'all' : prof.slug)
                 }
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`px-3.5 py-2 min-h-[44px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   selectedProfession === prof.slug
                     ? 'bg-orange-500 text-white'
                     : 'bg-white/10 hover:bg-white/15 text-slate-200'
@@ -290,8 +299,8 @@ export const ServicesDirectoryPage: React.FC = () => {
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                 <Link
-                  to={merchantStore ? '/comerciante' : '/abrir-loja?tipo=servicos'}
-                  className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold"
+                  to={merchantStore ? '/painel' : '/abrir-loja?tipo=servicos'}
+                  className="px-5 py-2.5 min-h-[44px] inline-flex items-center justify-center rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold"
                 >
                   {isPendingStore
                     ? 'Ver Estado do Pedido Pendente'
@@ -358,7 +367,6 @@ export const ServicesDirectoryPage: React.FC = () => {
                         <span className="font-semibold text-orange-600 dark:text-orange-400 min-w-0">
                           {profLabel}
                         </span>
-                        <span className="sr-only"> · </span>
                         {demo ? (
                           <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
                             Perfil Exemplo
@@ -533,7 +541,7 @@ export const ServicesDirectoryPage: React.FC = () => {
             </p>
           </div>
           <Link
-            to={merchantStore ? '/comerciante' : '/abrir-loja?tipo=servicos'}
+            to={merchantStore ? '/painel' : '/abrir-loja?tipo=servicos'}
             className="inline-flex items-center justify-center px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold whitespace-nowrap shrink-0 min-h-[44px]"
           >
             {isPendingStore

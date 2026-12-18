@@ -206,7 +206,7 @@ export const DemoMerchantPanelPage: React.FC = () => {
               <ExternalLink className="w-3.5 h-3.5" />
             </Link>
             <Link
-              to={merchantStore ? '/comerciante' : '/abrir-loja'}
+              to={merchantStore ? '/painel' : '/abrir-loja'}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold whitespace-nowrap transition-colors"
             >
               {merchantStore?.status === 'PENDING_APPROVAL'
@@ -280,7 +280,7 @@ export const DemoMerchantPanelPage: React.FC = () => {
                 produto para ver como funciona o teu futuro painel.
               </p>
               <Link
-                to={merchantStore ? '/comerciante' : '/abrir-loja'}
+                to={merchantStore ? '/painel' : '/abrir-loja'}
                 className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition-colors"
               >
                 {merchantStore?.status === 'PENDING_APPROVAL'
@@ -878,7 +878,7 @@ export const DemoMerchantPanelPage: React.FC = () => {
 
                 <div className="pt-2 flex flex-wrap items-center gap-3">
                   <Link
-                    to={merchantStore ? '/comerciante' : '/abrir-loja'}
+                    to={merchantStore ? '/painel' : '/abrir-loja'}
                     className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors"
                   >
                     {merchantStore?.status === 'PENDING_APPROVAL'

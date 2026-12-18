@@ -97,8 +97,8 @@ export const StoresDirectoryPage: React.FC = () => {
             Painel Exemplo
           </Link>
           <Link
-            to={merchantStore ? '/comerciante' : '/abrir-loja'}
-            className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold whitespace-nowrap"
+            to={merchantStore ? '/painel' : '/abrir-loja'}
+            className="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold whitespace-nowrap"
           >
             {merchantStore?.status === 'PENDING_APPROVAL'
               ? 'Pedido Pendente de Aprovação'

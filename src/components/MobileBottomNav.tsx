@@ -18,7 +18,7 @@ export const MobileBottomNav: React.FC = () => {
   const accountPath = isAdmin
     ? '/admin'
     : hasMerchantAccess
-      ? '/comerciante'
+      ? '/painel'
       : firebaseUser
         ? '/conta'
         : '/entrar';
@@ -35,9 +35,9 @@ export const MobileBottomNav: React.FC = () => {
   return (
     <nav
       aria-label="Navegação móvel"
-      className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 no-print transition-colors duration-200"
+      className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 no-print transition-colors duration-200"
     >
-      <div className="grid grid-cols-5 h-14 max-w-lg mx-auto">
+      <div className="grid grid-cols-5 min-h-[56px] max-w-lg mx-auto">
         <Link
           to="/"
           className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${

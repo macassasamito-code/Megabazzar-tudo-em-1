@@ -742,7 +742,7 @@ export async function adminApproveSubscriptionSubmission(params: {
       type: 'SUBSCRIPTION_APPROVED',
       title: 'Assinatura activada com sucesso!',
       message: `O pagamento (${params.submission.submissionCode}) da loja ${params.submission.storeName} foi confirmado. Recibo: ${receiptNumber}. Activa por ${daysToAdd} dias.`,
-      link: '/comerciante?tab=assinatura',
+      link: '/painel/assinatura',
     });
 
     await writeAuditLog({
@@ -811,7 +811,7 @@ export async function adminUpdateSubmissionStatus(params: {
         (params.status === 'REJECTED'
           ? 'Não foi possível confirmar o pagamento submetido. Verifique os dados e envie novamente.'
           : 'A equipa MEGABAZZAR precisa de mais detalhes sobre o seu comprovativo.'),
-      link: '/comerciante?tab=assinatura',
+      link: '/painel/assinatura',
     });
 
     await writeAuditLog({
@@ -894,7 +894,7 @@ export async function adminExtendSubscriptionManually(params: {
           ? 'Modo Experimental activado pelo administrador'
           : 'Assinatura activada pelo administrador',
       message: `A vitrine ${params.store.name} foi activada por ${params.extraDays} dias. Motivo: ${params.reason || 'Ajuste administrativo'}.`,
-      link: '/comerciante?tab=assinatura',
+      link: '/painel/assinatura',
     });
 
     await writeAuditLog({
@@ -981,7 +981,7 @@ export async function adminApproveStoreWithTimeLimit(params: {
       message: isExpiredImmediately
         ? 'O acesso experimental desta vitrine foi encerrado pelo administrador. Podes activar um plano mensal ou trimestral no painel.'
         : `O administrador aprovou o teu pedido${params.planType === 'TRIAL' ? ' em Modo Experimental' : ''} com validade de ${days} dia(s). Já podes publicar e atender clientes.`,
-      link: '/comerciante',
+      link: '/painel',
     });
 
     await writeAuditLog({
@@ -1078,7 +1078,7 @@ export async function checkAndSyncSubscriptionLifecycle(store: Store, sub: Subsc
           type: 'SUBSCRIPTION_EXPIRED',
           title: 'Assinatura expirada — Loja desactivada temporariamente',
           message: `A assinatura da loja ${store.name} expirou hoje. Os seus produtos e pedidos estão preservados. Renove no painel para reactivar a vitrine pública.`,
-          link: '/comerciante?tab=assinatura',
+          link: '/painel/assinatura',
         });
       }
       return;
@@ -1095,7 +1095,7 @@ export async function checkAndSyncSubscriptionLifecycle(store: Store, sub: Subsc
         type: 'SUBSCRIPTION_REMINDER_3D',
         title: `Atenção: faltam ${daysLeft} dia(s) para expirar a assinatura`,
         message: `Renove já a assinatura da loja ${store.name} (175 MT mensal ou 300 MT trimestral) para evitar interrupção das suas vendas.`,
-        link: '/comerciante?tab=assinatura',
+        link: '/painel/assinatura',
       });
     } else if (daysLeft <= 7 && !sub.reminder7dSent) {
       await updateDoc(doc(db, 'subscriptions', store.slug), {
@@ -1108,7 +1108,7 @@ export async function checkAndSyncSubscriptionLifecycle(store: Store, sub: Subsc
         type: 'SUBSCRIPTION_REMINDER_7D',
         title: `Lembrete: faltam ${daysLeft} dias para a renovação`,
         message: `A assinatura da loja ${store.name} expira em breve. Envie o comprovativo antecipadamente — os dias actuais não serão perdidos.`,
-        link: '/comerciante?tab=assinatura',
+        link: '/painel/assinatura',
       });
     }
   } catch (error) {
@@ -1132,6 +1132,7 @@ export async function saveProduct(
     stock: number;
     variations: string[];
     imageUrls: string[];
+    province?: string;
     isActive: boolean;
   }
 ): Promise<string> {
@@ -1158,6 +1159,7 @@ export async function saveProduct(
     const digitalFormat = productType === 'DIGITAL' ? (productInput.digitalFormat || '').trim().slice(0, 80) : '';
     const digitalAccessInfo =
       productType === 'DIGITAL' ? (productInput.digitalAccessInfo || '').trim().slice(0, 600) : '';
+    const resolvedProvince = (productInput.province || store.province || '').trim().slice(0, 80);
 
     if (productInput.id) {
       await updateDoc(doc(db, 'products', productId), {
@@ -1173,7 +1175,7 @@ export async function saveProduct(
         stock: Number(productInput.stock),
         variations: productInput.variations.slice(0, 20),
         imageUrls: productInput.imageUrls.slice(0, 5),
-        province: store.province,
+        province: resolvedProvince,
         location: store.location,
         isActive: productInput.isActive,
         updatedAt: now,
@@ -1196,7 +1198,7 @@ export async function saveProduct(
         stock: Number(productInput.stock),
         variations: productInput.variations.slice(0, 20),
         imageUrls: productInput.imageUrls.slice(0, 5),
-        province: store.province,
+        province: resolvedProvince,
         location: store.location,
         isActive: productInput.isActive,
         isFeatured: false,
@@ -1433,7 +1435,7 @@ export async function checkoutMultiStoreOrders(params: {
         type: 'NEW_ORDER',
         title: `Novo pedido ${orderNumbers[i]} recebido`,
         message: `${params.customerName} encomendou ${group.items.length} artigo(s) na loja ${group.store.name} (${group.paymentMethod}).`,
-        link: '/comerciante?tab=pedidos',
+        link: '/painel/pedidos',
       });
     }
 
@@ -1523,7 +1525,7 @@ export async function adminUpdateStoreStatus(params: {
       type: 'STORE_STATUS_UPDATED',
       title: `Estado da loja ${params.store.name} actualizado`,
       message: `A sua loja encontra-se agora com estado: ${params.status}.`,
-      link: '/comerciante',
+      link: '/painel',
     });
 
     await writeAuditLog({

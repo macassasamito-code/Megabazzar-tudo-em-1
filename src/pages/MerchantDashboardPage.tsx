@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   collection,
   doc,
@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import {
   AlertTriangle,
+  ArrowLeft,
   BarChart3,
   BookOpen,
   Camera,
@@ -19,16 +20,22 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  Eye,
   ImagePlus,
   LayoutDashboard,
   MapPin,
   MessageCircle,
   Package,
+  Pause,
+  Play,
   Plus,
+  RefreshCw,
+  Search,
   Settings,
   ShoppingBag,
   Trash2,
   Wallet,
+  Wrench,
 } from 'lucide-react';
 import {
   Bar,
@@ -66,7 +73,9 @@ import {
   type DeliveryStatus,
   type MerchantPaymentAccount,
   type Order,
+  type OrderItem,
   type OrderPaymentStatus,
+  type PaymentRecord,
   type Product,
   type ProductFormatType,
   type ServicePortfolioItem,
@@ -97,9 +106,45 @@ type MerchantTab =
   | 'definicoes'
   | 'assinatura';
 
+const TAB_ROUTES: Record<MerchantTab, string> = {
+  resumo: '/painel',
+  produtos: '/painel/produtos',
+  portfolio: '/painel?tab=portfolio',
+  pedidos: '/painel/pedidos',
+  pagamentos: '/painel/pagamentos',
+  definicoes: '/painel/definicoes',
+  assinatura: '/painel/assinatura',
+};
+
+function resolveTabFromPath(pathname: string, searchTab: string | null): MerchantTab {
+  const clean = pathname.replace(/\/+$/, '');
+  if (clean.startsWith('/painel/produtos')) return 'produtos';
+  if (clean.startsWith('/painel/pedidos')) return 'pedidos';
+  if (clean.startsWith('/painel/pagamentos')) return 'pagamentos';
+  if (clean.startsWith('/painel/assinatura')) return 'assinatura';
+  if (clean.startsWith('/painel/definicoes')) return 'definicoes';
+  if (searchTab === 'portfolio') return 'portfolio';
+  if (searchTab === 'produtos') return 'produtos';
+  if (searchTab === 'pedidos') return 'pedidos';
+  if (searchTab === 'pagamentos') return 'pagamentos';
+  if (searchTab === 'assinatura') return 'assinatura';
+  if (searchTab === 'definicoes') return 'definicoes';
+  return 'resumo';
+}
+
+const PRODUCT_TYPE_LABELS: Record<ProductFormatType, string> = {
+  PHYSICAL: 'Físico',
+  DIGITAL: 'Digital',
+  SERVICE: 'Serviço',
+};
+
 export const MerchantDashboardPage: React.FC = () => {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = (searchParams.get('tab') as MerchantTab) || 'resumo';
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { orderId } = useParams<{ orderId?: string }>();
+  const [searchParams] = useSearchParams();
+  const tab = resolveTabFromPath(location.pathname, searchParams.get('tab'));
+  const renewFormRef = useRef<HTMLDivElement | null>(null);
 
   const {
     firebaseUser,
@@ -111,7 +156,6 @@ export const MerchantDashboardPage: React.FC = () => {
   } = useAuth();
   const { isDark } = useTheme();
 
-  const [tab, setTab] = useState<MerchantTab>(initialTab);
   const [products, setProducts] = useState<Product[]>([]);
   const [portfolioItems, setPortfolioItems] = useState<ServicePortfolioItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -120,6 +164,16 @@ export const MerchantDashboardPage: React.FC = () => {
   const [paymentAccount, setPaymentAccount] = useState<MerchantPaymentAccount | null>(null);
   const [loadingData, setLoadingData] = useState(true);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  // Orders filter & detail state
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<DeliveryStatus | 'ALL'>('ALL');
+  const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
+  const [orderPayments, setOrderPayments] = useState<PaymentRecord[]>([]);
+  const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
+
+  // Subscription renew toggle
+  const [showRenewForm, setShowRenewForm] = useState(false);
 
   // Product editor modal/panel state
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
@@ -130,6 +184,7 @@ export const MerchantDashboardPage: React.FC = () => {
   const [pName, setPName] = useState('');
   const [pDesc, setPDesc] = useState('');
   const [pCat, setPCat] = useState(DEFAULT_CATEGORIES[0].slug);
+  const [pProvince, setPProvince] = useState<string>(MOZAMBIQUE_PROVINCES[0]);
   const [pPrice, setPPrice] = useState('');
   const [pDiscount, setPDiscount] = useState('');
   const [pStock, setPStock] = useState('10');
@@ -248,6 +303,51 @@ export const MerchantDashboardPage: React.FC = () => {
   }, [loadMerchantData]);
 
   useEffect(() => {
+    if (!orderId || !firebaseUser) {
+      setOrderItems([]);
+      setOrderPayments([]);
+      return;
+    }
+    let cancelled = false;
+    const loadDetail = async () => {
+      setLoadingOrderDetail(true);
+      try {
+        const [itemsSnap, paymentsSnap] = await Promise.all([
+          getDocs(
+            query(
+              collection(db, 'order_items'),
+              where('orderId', '==', orderId),
+              where('merchantOwnerId', '==', firebaseUser.uid)
+            )
+          ),
+          getDocs(
+            query(
+              collection(db, 'payments'),
+              where('orderId', '==', orderId),
+              where('merchantOwnerId', '==', firebaseUser.uid)
+            )
+          ),
+        ]);
+        if (cancelled) return;
+        setOrderItems(
+          itemsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<OrderItem, 'id'>) }))
+        );
+        setOrderPayments(
+          paymentsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentRecord, 'id'>) }))
+        );
+      } catch (err) {
+        console.error('Order detail load error:', err);
+      } finally {
+        if (!cancelled) setLoadingOrderDetail(false);
+      }
+    };
+    void loadDetail();
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId, firebaseUser]);
+
+  useEffect(() => {
     if (merchantStore) {
       setSName(merchantStore.name);
       setSDesc(merchantStore.description);
@@ -302,6 +402,24 @@ export const MerchantDashboardPage: React.FC = () => {
     return { totalSales, totalOrders: orders.length, pending, completed, cancelled, chartData, bestSelling };
   }, [orders, products]);
 
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (orderStatusFilter !== 'ALL' && o.deliveryStatus !== orderStatusFilter) return false;
+      if (!q) return true;
+      return (
+        o.orderNumber.toLowerCase().includes(q) ||
+        o.customerName.toLowerCase().includes(q) ||
+        o.customerPhone.toLowerCase().includes(q)
+      );
+    });
+  }, [orders, orderSearch, orderStatusFilter]);
+
+  const selectedOrder = useMemo(
+    () => (orderId ? orders.find((o) => o.id === orderId) || null : null),
+    [orders, orderId]
+  );
+
   const notify = (msg: string) => {
     setStatusMessage(msg);
     setTimeout(() => setStatusMessage(null), 4000);
@@ -312,19 +430,18 @@ export const MerchantDashboardPage: React.FC = () => {
       <div className="max-w-xl mx-auto px-4 py-16 text-center">
         <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">Painel do Comerciante</h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-          Inicia sessão para gerires a tua loja ou explora primeiro o painel exemplo da loja
-          Inclucomerce.
+          Inicia sessão para gerires a tua loja ou explora primeiro o painel de exemplo do MEGABAZZAR.
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <Link
-            to="/entrar?tipo=comerciante&redirect=/comerciante"
-            className="inline-flex px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold"
+            to="/entrar?tipo=comerciante&redirect=/painel"
+            className="inline-flex items-center justify-center min-h-[44px] px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold"
           >
             Entrar como Comerciante
           </Link>
           <Link
             to="/painel-demo"
-            className="inline-flex px-6 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-sm font-semibold"
+            className="inline-flex items-center justify-center min-h-[44px] px-6 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-sm font-semibold"
           >
             Painel Exemplo
           </Link>
@@ -341,18 +458,18 @@ export const MerchantDashboardPage: React.FC = () => {
         </h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
           Cria a tua loja independente no MEGABAZZAR em poucos minutos — 0% de comissão sobre
-          vendas — ou vê primeiro como fica o painel na loja exemplo Inclucomerce.
+          vendas — ou vê primeiro como funciona o painel de exemplo.
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <Link
             to="/abrir-loja"
-            className="inline-flex px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold"
+            className="inline-flex items-center justify-center min-h-[44px] px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold"
           >
             Abrir Minha Loja
           </Link>
           <Link
             to="/painel-demo"
-            className="inline-flex px-6 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-sm font-semibold"
+            className="inline-flex items-center justify-center min-h-[44px] px-6 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-sm font-semibold"
           >
             Painel Exemplo
           </Link>
@@ -365,14 +482,35 @@ export const MerchantDashboardPage: React.FC = () => {
     merchantSubscription?.expirationDate || merchantStore.subscriptionExpiresAt
   );
 
+  const subscriptionBadge: { label: 'Activa' | 'Expirada' | 'Pendente'; className: string } =
+    merchantStore.subscriptionStatus === 'ACTIVE'
+      ? {
+          label: 'Activa',
+          className:
+            'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
+        }
+      : merchantStore.subscriptionStatus === 'EXPIRED'
+        ? {
+            label: 'Expirada',
+            className: 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300',
+          }
+        : {
+            label: 'Pendente',
+            className: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+          };
+
   const switchTab = (next: MerchantTab) => {
-    setTab(next);
-    setSearchParams({ tab: next });
+    navigate(TAB_ROUTES[next]);
   };
 
   const openNewProductForm = (defaultType?: ProductFormatType) => {
     const resolvedType: ProductFormatType =
-      defaultType || (merchantStore.storeType === 'DIGITAL' ? 'DIGITAL' : 'PHYSICAL');
+      defaultType ||
+      (merchantStore.storeType === 'DIGITAL'
+        ? 'DIGITAL'
+        : merchantStore.storeType === 'SERVICES'
+          ? 'SERVICE'
+          : 'PHYSICAL');
     setEditingProductId(null);
     setPType(resolvedType);
     setPDigitalFormat(DIGITAL_FORMATS[0]);
@@ -384,9 +522,10 @@ export const MerchantDashboardPage: React.FC = () => {
         ? 'ebooks-cursos'
         : merchantStore.category || DEFAULT_CATEGORIES[0].slug
     );
+    setPProvince(merchantStore.province || MOZAMBIQUE_PROVINCES[0]);
     setPPrice('');
     setPDiscount('');
-    setPStock(resolvedType === 'DIGITAL' ? '999' : '10');
+    setPStock(resolvedType === 'PHYSICAL' ? '10' : '999');
     setPVariations('');
     setPImages([]);
     setPActive(true);
@@ -401,6 +540,7 @@ export const MerchantDashboardPage: React.FC = () => {
     setPName(p.name);
     setPDesc(p.description);
     setPCat(p.categoryId);
+    setPProvince(p.province || merchantStore.province || MOZAMBIQUE_PROVINCES[0]);
     setPPrice(String(p.price));
     setPDiscount(p.discountPrice ? String(p.discountPrice) : '');
     setPStock(String(p.stock));
@@ -414,6 +554,10 @@ export const MerchantDashboardPage: React.FC = () => {
     setPType(nextType);
     if (nextType === 'DIGITAL') {
       setPCat('ebooks-cursos');
+      if (!editingProductId && (pStock === '10' || !pStock)) {
+        setPStock('999');
+      }
+    } else if (nextType === 'SERVICE') {
       if (!editingProductId && (pStock === '10' || !pStock)) {
         setPStock('999');
       }
@@ -454,6 +598,7 @@ export const MerchantDashboardPage: React.FC = () => {
         stock: Number(pStock),
         variations,
         imageUrls: pImages,
+        province: pProvince,
         isActive: pActive,
       });
       setShowProductForm(false);
@@ -463,6 +608,22 @@ export const MerchantDashboardPage: React.FC = () => {
       notify(err instanceof Error ? err.message : 'Erro ao guardar produto.');
     } finally {
       setSavingProduct(false);
+    }
+  };
+
+  const handleToggleProductActive = async (p: Product) => {
+    const nextActive = !p.isActive;
+    try {
+      await updateDoc(doc(db, 'products', p.id), {
+        isActive: nextActive,
+        updatedAt: serverTimestamp(),
+      });
+      setProducts((prev) =>
+        prev.map((item) => (item.id === p.id ? { ...item, isActive: nextActive } : item))
+      );
+      notify(nextActive ? 'Produto activado no catálogo.' : 'Produto pausado.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `products/${p.id}`);
     }
   };
 
@@ -572,8 +733,18 @@ export const MerchantDashboardPage: React.FC = () => {
         bannerUrl: sBanner.slice(0, 300000),
         updatedAt: serverTimestamp(),
       });
-      await refreshMerchantStore();
-      notify('Definições da loja guardadas com sucesso.');
+      await saveMerchantPaymentAccount(merchantStore.slug, {
+        mpesaNumber,
+        mpesaAccountName,
+        emolaNumber,
+        emolaAccountName,
+        mkeshNumber,
+        mkeshAccountName,
+        acceptsCashOnDelivery: acceptsCod,
+        instructions: payInstructions,
+      });
+      await Promise.all([refreshMerchantStore(), loadMerchantData()]);
+      notify('Definições da loja e contas de pagamento guardadas com sucesso.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `stores/${merchantStore.slug}`);
     }
@@ -619,7 +790,7 @@ export const MerchantDashboardPage: React.FC = () => {
           <button
             type="button"
             onClick={() => switchTab('assinatura')}
-            className="px-4 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-4 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold whitespace-nowrap shrink-0"
           >
             Ver Estado e Assinatura
           </button>
@@ -644,7 +815,7 @@ export const MerchantDashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => switchTab('assinatura')}
-              className="px-4 py-2 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-4 py-2 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 text-white text-xs font-semibold whitespace-nowrap shrink-0"
             >
               Ver Prazo / Planos
             </button>
@@ -657,9 +828,9 @@ export const MerchantDashboardPage: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-8 items-start">
         {/* Sidebar Navigation */}
-        <aside className="lg:col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-4">
+        <aside className="md:col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-4">
           <div className="pb-4 border-b border-slate-100 dark:border-slate-800">
             <p className="text-xs text-slate-500 dark:text-slate-400">Painel do Comerciante</p>
             <h1 className="font-display text-lg font-bold text-[#0B1F3A] dark:text-slate-100 truncate">
@@ -674,13 +845,12 @@ export const MerchantDashboardPage: React.FC = () => {
             </Link>
           </div>
 
-          <nav className="flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0">
+          <nav className="flex md:flex-col flex-nowrap gap-1 overflow-x-auto pb-1 md:pb-0">
             {navItems.map((item) => (
-              <button
+              <Link
                 key={item.key}
-                type="button"
-                onClick={() => switchTab(item.key)}
-                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                to={TAB_ROUTES[item.key]}
+                className={`flex items-center gap-2.5 min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   tab === item.key
                     ? 'bg-[#0B1F3A] dark:bg-orange-500 text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
@@ -688,7 +858,7 @@ export const MerchantDashboardPage: React.FC = () => {
               >
                 <item.icon className="w-4 h-4 shrink-0" />
                 {item.label}
-              </button>
+              </Link>
             ))}
           </nav>
 
@@ -712,7 +882,7 @@ export const MerchantDashboardPage: React.FC = () => {
         </aside>
 
         {/* Main Content Area */}
-        <div className="lg:col-span-9 space-y-6">
+        <div className="md:col-span-9 min-w-0 space-y-6">
           {/* TAB 1: OVERVIEW */}
           {tab === 'resumo' && (
             <div className="space-y-6">
@@ -816,23 +986,23 @@ export const MerchantDashboardPage: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 2: PRODUCTS (PHYSICAL & DIGITAL) */}
+          {/* TAB 2: PRODUCTS (PHYSICAL, DIGITAL & SERVICE) */}
           {tab === 'produtos' && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-                    Gestão de Produtos Físicos e Digitais
+                    Gestão de Produtos e Serviços
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Publica artigos físicos, e-Books ou Cursos Online com preço, desconto e stock.
+                    Publica artigos físicos, digitais (e-Books/Cursos) ou serviços com preço, stock e província.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => openNewProductForm('PHYSICAL')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold whitespace-nowrap"
                   >
                     <Plus className="w-4 h-4" />
                     Novo Produto
@@ -840,10 +1010,10 @@ export const MerchantDashboardPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => openNewProductForm('DIGITAL')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#0B1F3A] dark:border-orange-500/60 text-[#0B1F3A] dark:text-orange-400 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl border border-[#0B1F3A] dark:border-orange-500/60 text-[#0B1F3A] dark:text-orange-400 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold whitespace-nowrap"
                   >
                     <BookOpen className="w-4 h-4" />
-                    Novo e-Book / Curso
+                    Novo Digital / e-Book
                   </button>
                 </div>
               </div>
@@ -851,60 +1021,77 @@ export const MerchantDashboardPage: React.FC = () => {
               {showProductForm && (
                 <form
                   onSubmit={handleSaveProduct}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                       {editingProductId ? 'Editar Produto' : 'Adicionar Novo Produto'}
                     </h3>
                     <button
                       type="button"
                       onClick={() => setShowProductForm(false)}
-                      className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-semibold"
+                      className="min-h-[44px] px-3 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-semibold"
                     >
                       Cancelar
                     </button>
                   </div>
 
-                  {/* Physical vs Digital toggle */}
+                  {/* Physical vs Digital vs Service toggle */}
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      Tipo de Produto *
-                    </label>
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Tipo *
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <button
                         type="button"
                         onClick={() => handleSelectProductType('PHYSICAL')}
-                        className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 text-xs sm:text-sm font-semibold transition-colors ${
+                        className={`flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl border-2 text-xs sm:text-sm font-semibold transition-colors ${
                           pType === 'PHYSICAL'
                             ? 'border-[#0B1F3A] bg-[#0B1F3A] dark:border-orange-500 dark:bg-orange-500 text-white'
                             : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'
                         }`}
                       >
-                        <Package className="w-4 h-4" />
-                        Produto Físico
+                        <Package className="w-4 h-4 shrink-0" />
+                        Físico
                       </button>
                       <button
                         type="button"
                         onClick={() => handleSelectProductType('DIGITAL')}
-                        className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 text-xs sm:text-sm font-semibold transition-colors ${
+                        className={`flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl border-2 text-xs sm:text-sm font-semibold transition-colors ${
                           pType === 'DIGITAL'
                             ? 'border-orange-500 bg-orange-500 text-white'
                             : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'
                         }`}
                       >
-                        <BookOpen className="w-4 h-4" />
-                        Produto Digital (e-Book / Curso)
+                        <BookOpen className="w-4 h-4 shrink-0" />
+                        Digital
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectProductType('SERVICE')}
+                        className={`flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl border-2 text-xs sm:text-sm font-semibold transition-colors ${
+                          pType === 'SERVICE'
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'
+                        }`}
+                      >
+                        <Wrench className="w-4 h-4 shrink-0" />
+                        Serviço
                       </button>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        {pType === 'DIGITAL' ? 'Título do e-Book / Curso *' : 'Nome do Produto *'}
+                      <label htmlFor="product-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        {pType === 'DIGITAL'
+                          ? 'Nome / Título do Produto Digital *'
+                          : pType === 'SERVICE'
+                            ? 'Nome do Serviço *'
+                            : 'Nome do Produto *'}
                       </label>
                       <input
+                        id="product-name"
                         type="text"
                         required
                         value={pName}
@@ -912,19 +1099,22 @@ export const MerchantDashboardPage: React.FC = () => {
                         placeholder={
                           pType === 'DIGITAL'
                             ? 'Ex.: Guia Prático de Vendas em Moçambique (PDF)'
-                            : 'Ex.: Smartphone 128GB Dual SIM'
+                            : pType === 'SERVICE'
+                              ? 'Ex.: Instalação Eléctrica Residencial'
+                              : 'Ex.: Smartphone 128GB Dual SIM'
                         }
-                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      <label htmlFor="product-category" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         Categoria *
                       </label>
                       <select
+                        id="product-category"
                         value={pCat}
                         onChange={(e) => setPCat(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                       >
                         {DEFAULT_CATEGORIES.map((c) => (
                           <option key={c.slug} value={c.slug}>
@@ -937,13 +1127,14 @@ export const MerchantDashboardPage: React.FC = () => {
                     {pType === 'DIGITAL' && (
                       <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          <label htmlFor="product-digital-format" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                             Formato Digital *
                           </label>
                           <select
+                            id="product-digital-format"
                             value={pDigitalFormat}
                             onChange={(e) => setPDigitalFormat(e.target.value)}
-                            className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                           >
                             {DIGITAL_FORMATS.map((fmt) => (
                               <option key={fmt} value={fmt}>
@@ -953,84 +1144,109 @@ export const MerchantDashboardPage: React.FC = () => {
                           </select>
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          <label htmlFor="product-digital-access" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                             Instruções de Entrega / Acesso Digital
                           </label>
                           <input
+                            id="product-digital-access"
                             type="text"
                             value={pDigitalAccessInfo}
                             onChange={(e) => setPDigitalAccessInfo(e.target.value)}
-                            placeholder="Ex.: PDF ou link do curso enviado por WhatsApp/Email após confirmação"
-                            className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                            placeholder="Ex.: PDF ou link enviado por WhatsApp/Email após confirmação"
+                            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                           />
                         </div>
                       </div>
                     )}
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        Preço Normal (MT) *
+                      <label htmlFor="product-price" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Preço (MT) *
                       </label>
                       <input
+                        id="product-price"
                         type="number"
                         required
                         min="1"
                         value={pPrice}
                         onChange={(e) => setPPrice(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      <label htmlFor="product-discount" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         Preço Promocional (MT, opcional)
                       </label>
                       <input
+                        id="product-discount"
                         type="number"
                         min="0"
                         value={pDiscount}
                         onChange={(e) => setPDiscount(e.target.value)}
                         placeholder="Deixar vazio se sem desconto"
-                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        {pType === 'DIGITAL' ? 'Vagas / Licenças Disponíveis *' : 'Stock Disponível *'}
+                      <label htmlFor="product-stock" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        {pType === 'PHYSICAL' ? 'Stock Disponível *' : 'Stock / Vagas Disponíveis *'}
                       </label>
                       <input
+                        id="product-stock"
                         type="number"
                         required
                         min="0"
                         value={pStock}
                         onChange={(e) => setPStock(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      <label htmlFor="product-province" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Província *
+                      </label>
+                      <select
+                        id="product-province"
+                        value={pProvince}
+                        onChange={(e) => setPProvince(e.target.value)}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                      >
+                        {MOZAMBIQUE_PROVINCES.map((prov) => (
+                          <option key={prov} value={prov}>
+                            {prov}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="product-variations" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         {pType === 'DIGITAL'
                           ? 'Opções / Edições (separadas por vírgula)'
                           : 'Variações (separadas por vírgula)'}
                       </label>
                       <input
+                        id="product-variations"
                         type="text"
                         value={pVariations}
                         onChange={(e) => setPVariations(e.target.value)}
                         placeholder={
                           pType === 'DIGITAL'
                             ? 'Ex.: PDF Completo, Curso + Mentoria'
-                            : 'Ex.: Preto, Azul, 128GB, Tamanho M'
+                            : pType === 'SERVICE'
+                              ? 'Ex.: Diagnóstico, Visita Técnica, Pacote Mensal'
+                              : 'Ex.: Preto, Azul, 128GB, Tamanho M'
                         }
-                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    <label htmlFor="product-description" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Descrição *
                     </label>
                     <textarea
+                      id="product-description"
                       rows={3}
                       required
                       value={pDesc}
@@ -1040,27 +1256,32 @@ export const MerchantDashboardPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      {pType === 'DIGITAL' ? 'Capa / Imagens (máx. 5)' : 'Imagens do Produto (máx. 5)'}
-                    </label>
+                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Imagens (máx. 5)
+                    </span>
                     <div className="flex flex-wrap items-center gap-3">
                       {pImages.map((img, i) => (
                         <div key={i} className="relative w-16 h-16 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">
-                          <img src={img} alt="" className="w-full h-full object-cover" />
+                          <img src={img} alt={`Imagem ${i + 1}`} className="w-full h-full object-cover" />
                           <button
                             type="button"
                             onClick={() => setPImages((prev) => prev.filter((_, idx) => idx !== i))}
-                            className="absolute top-0.5 right-0.5 bg-red-600 text-white rounded-full w-5 h-5 text-[10px] font-bold"
+                            className="absolute top-0.5 right-0.5 bg-red-600 text-white rounded-full w-6 h-6 text-xs font-bold flex items-center justify-center"
+                            aria-label={`Remover imagem ${i + 1}`}
                           >
                             ×
                           </button>
                         </div>
                       ))}
                       {pImages.length < 5 && (
-                        <label className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer">
+                        <label
+                          htmlFor="product-image-upload"
+                          className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
+                        >
                           <ImagePlus className="w-4 h-4" />
                           Carregar Foto
                           <input
+                            id="product-image-upload"
                             type="file"
                             accept="image/*"
                             onChange={handleUploadProductImage}
@@ -1071,8 +1292,9 @@ export const MerchantDashboardPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+                  <label htmlFor="product-active" className="inline-flex items-center gap-2 min-h-[44px] text-sm text-slate-700 dark:text-slate-300">
                     <input
+                      id="product-active"
                       type="checkbox"
                       checked={pActive}
                       onChange={(e) => setPActive(e.target.checked)}
@@ -1084,9 +1306,9 @@ export const MerchantDashboardPage: React.FC = () => {
                     <button
                       type="submit"
                       disabled={savingProduct}
-                      className="px-6 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-sm font-semibold disabled:opacity-50"
+                      className="min-h-[44px] w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-sm font-semibold disabled:opacity-50"
                     >
-                      {savingProduct ? 'A guardar...' : 'Guardar Produto'}
+                      {savingProduct ? 'A guardar...' : 'Guardar produto'}
                     </button>
                   </div>
                 </form>
@@ -1104,98 +1326,199 @@ export const MerchantDashboardPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => openNewProductForm('PHYSICAL')}
-                      className="px-5 py-2.5 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold"
+                      className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold"
                     >
                       Adicionar Produto Físico
                     </button>
                     <button
                       type="button"
                       onClick={() => openNewProductForm('DIGITAL')}
-                      className="px-5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="min-h-[44px] px-5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       Publicar e-Book / Curso Digital
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/70">
-                        <th className="py-3 px-4 font-semibold">Produto</th>
-                        <th className="py-3 px-4 font-semibold text-right">Preço</th>
-                        <th className="py-3 px-4 font-semibold text-right">Stock</th>
-                        <th className="py-3 px-4 font-semibold">Estado</th>
-                        <th className="py-3 px-4 font-semibold text-right">Acções</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-                      {products.map((p) => (
-                        <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
-                                {isSafeImageUrl(p.imageUrls?.[0]) ? (
-                                  <img
-                                    src={p.imageUrls![0]}
-                                    alt={p.name}
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <Package className="w-4 h-4 text-slate-400 dark:text-slate-500" />
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <p className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[240px]">
-                                  {p.name}
-                                </p>
-                                <p className="text-xs text-slate-500 dark:text-slate-400">
-                                  {p.productType === 'DIGITAL'
-                                    ? `Digital · ${p.digitalFormat || 'e-Book / Curso'}`
-                                    : p.categoryId}
-                                </p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums">
-                            <span className="font-semibold text-slate-900 dark:text-slate-100">
-                              {formatMZN(p.discountPrice || p.price)}
-                            </span>
-                            {p.discountPrice && (
-                              <span className="block text-[11px] text-slate-400 dark:text-slate-500 line-through">
-                                {formatMZN(p.price)}
-                              </span>
+                <>
+                  {/* Mobile stacked cards */}
+                  <div className="space-y-3 md:hidden">
+                    {products.map((p) => (
+                      <div
+                        key={p.id}
+                        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3"
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="w-14 h-14 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
+                            {isSafeImageUrl(p.imageUrls?.[0]) ? (
+                              <img
+                                src={p.imageUrls![0]}
+                                alt={p.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Package className="w-5 h-5 text-slate-400 dark:text-slate-500" />
                             )}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">{p.stock}</td>
-                          <td className="py-3 px-4 text-xs font-semibold">
-                            <span className={p.isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'}>
-                              {p.isActive ? 'Activo' : 'Inactivo'}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => openEditProductForm(p)}
-                              className="p-2 text-slate-500 dark:text-slate-400 hover:text-[#0B1F3A] dark:hover:text-orange-400"
-                              aria-label="Editar"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteProduct(p.id)}
-                              className="p-2 text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400"
-                              aria-label="Apagar"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </td>
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 line-clamp-2">
+                              {p.name}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              {PRODUCT_TYPE_LABELS[p.productType || 'PHYSICAL']} · {p.province || merchantStore.province}
+                            </p>
+                            <div className="mt-1.5 flex items-center justify-between gap-2">
+                              <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                                {formatMZN(p.discountPrice || p.price)}
+                              </span>
+                              <span
+                                className={`text-xs font-semibold ${
+                                  p.isActive
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                                }`}
+                              >
+                                {p.isActive ? 'Activo' : 'Pausado'} · Stock {p.stock}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <button
+                            type="button"
+                            onClick={() => openEditProductForm(p)}
+                            className="inline-flex items-center justify-center gap-1 min-h-[44px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleProductActive(p)}
+                            className="inline-flex items-center justify-center gap-1 min-h-[44px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                          >
+                            {p.isActive ? (
+                              <>
+                                <Pause className="w-3.5 h-3.5" />
+                                Pausar
+                              </>
+                            ) : (
+                              <>
+                                <Play className="w-3.5 h-3.5" />
+                                Activar
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteProduct(p.id)}
+                            className="inline-flex items-center justify-center gap-1 min-h-[44px] px-2 rounded-lg border border-red-200 dark:border-red-900 text-xs font-semibold text-red-600 dark:text-red-400"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Apagar
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop table */}
+                  <div className="hidden md:block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/70">
+                          <th className="py-3 px-4 font-semibold">Produto</th>
+                          <th className="py-3 px-4 font-semibold text-right">Preço</th>
+                          <th className="py-3 px-4 font-semibold text-right">Stock</th>
+                          <th className="py-3 px-4 font-semibold">Estado</th>
+                          <th className="py-3 px-4 font-semibold text-right">Acções</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                        {products.map((p) => (
+                          <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
+                                  {isSafeImageUrl(p.imageUrls?.[0]) ? (
+                                    <img
+                                      src={p.imageUrls![0]}
+                                      alt={p.name}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <Package className="w-4 h-4 text-slate-400 dark:text-slate-500" />
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[220px]">
+                                    {p.name}
+                                  </p>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                                    {PRODUCT_TYPE_LABELS[p.productType || 'PHYSICAL']} · {p.categoryId}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                {formatMZN(p.discountPrice || p.price)}
+                              </span>
+                              {p.discountPrice && (
+                                <span className="block text-[11px] text-slate-400 dark:text-slate-500 line-through">
+                                  Antes: {formatMZN(p.price)}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">{p.stock}</td>
+                            <td className="py-3 px-4 text-xs font-semibold">
+                              <span className={p.isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}>
+                                {p.isActive ? 'Activo' : 'Pausado'}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditProductForm(p)}
+                                  className="inline-flex items-center gap-1 min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleToggleProductActive(p)}
+                                  className="inline-flex items-center gap-1 min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                >
+                                  {p.isActive ? (
+                                    <>
+                                      <Pause className="w-3.5 h-3.5" />
+                                      Pausar
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Play className="w-3.5 h-3.5" />
+                                      Activar
+                                    </>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteProduct(p.id)}
+                                  className="inline-flex items-center gap-1 min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  Apagar
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -1224,26 +1547,28 @@ export const MerchantDashboardPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    <label htmlFor="portfolio-title" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Título do Trabalho *
                     </label>
                     <input
+                      id="portfolio-title"
                       type="text"
                       required
                       value={portTitle}
                       onChange={(e) => setPortTitle(e.target.value)}
                       placeholder="Ex.: Jardim residencial na Sommerschield"
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    <label htmlFor="portfolio-category" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Profissão / Área do Serviço *
                     </label>
                     <select
+                      id="portfolio-category"
                       value={portCategory}
                       onChange={(e) => setPortCategory(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                     >
                       {SERVICE_PROFESSIONS.map((prof) => (
                         <option key={prof.slug} value={prof.slug}>
@@ -1253,21 +1578,22 @@ export const MerchantDashboardPage: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    <label htmlFor="portfolio-location" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Local do Serviço
                     </label>
                     <input
+                      id="portfolio-location"
                       type="text"
                       value={portLocation}
                       onChange={(e) => setPortLocation(e.target.value)}
                       placeholder="Ex.: Maputo · Polana"
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Fotografia do Trabalho *
-                    </label>
+                    </span>
                     <div className="flex items-center gap-3">
                       {isSafeImageUrl(portImage) && (
                         <img
@@ -1276,10 +1602,11 @@ export const MerchantDashboardPage: React.FC = () => {
                           className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                         />
                       )}
-                      <label className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer">
+                      <label htmlFor="portfolio-image-upload" className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer">
                         <ImagePlus className="w-4 h-4" />
                         {portImage ? 'Trocar Fotografia' : 'Carregar Fotografia'}
                         <input
+                          id="portfolio-image-upload"
                           type="file"
                           accept="image/*"
                           onChange={handleUploadPortfolioImage}
@@ -1291,10 +1618,11 @@ export const MerchantDashboardPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="portfolio-description" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Breve Descrição (opcional)
                   </label>
                   <textarea
+                    id="portfolio-description"
                     rows={2}
                     value={portDesc}
                     onChange={(e) => setPortDesc(e.target.value)}
@@ -1306,7 +1634,7 @@ export const MerchantDashboardPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={savingPortfolio}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold disabled:opacity-50"
                 >
                   <Camera className="w-4 h-4" />
                   {savingPortfolio ? 'A publicar...' : 'Publicar no Portfólio'}
@@ -1380,18 +1708,350 @@ export const MerchantDashboardPage: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 3: ORDERS */}
-          {tab === 'pedidos' && (
-            <div className="space-y-4">
-              <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-                Pedidos Recebidos ({orders.length})
-              </h2>
-              {orders.length === 0 ? (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  Ainda não recebeste encomendas.
+          {/* TAB 3: ORDERS (LIST & DETAIL) */}
+          {tab === 'pedidos' && orderId ? (
+            <div className="space-y-5">
+              <Link
+                to="/painel/pedidos"
+                className="inline-flex items-center gap-2 min-h-[44px] px-3 rounded-lg text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Voltar aos Pedidos
+              </Link>
+
+              {loadingData || loadingOrderDetail ? (
+                <div className="h-48 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 animate-pulse" />
+              ) : !selectedOrder ? (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-3">
+                  <p className="font-semibold text-slate-900 dark:text-slate-100">
+                    Pedido não encontrado
+                  </p>
+                  <Link
+                    to="/painel/pedidos"
+                    className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold"
+                  >
+                    Ver todos os pedidos
+                  </Link>
                 </div>
               ) : (
-                orders.map((order) => (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                    <div>
+                      <p className="font-mono text-sm font-bold text-[#0B1F3A] dark:text-orange-400">
+                        Pedido {selectedOrder.orderNumber}
+                      </p>
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                        {selectedOrder.customerName}
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        Tel.: {selectedOrder.customerPhone}
+                        {selectedOrder.customerEmail ? ` · ${selectedOrder.customerEmail}` : ''} ·{' '}
+                        {formatDateTimeMZ(selectedOrder.createdAt)}
+                      </p>
+                    </div>
+                    <div className="text-left sm:text-right">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Total do Pedido</p>
+                      <p className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 tabular-nums">
+                        {formatMZN(selectedOrder.total)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Ordered Items */}
+                  <div className="space-y-3">
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                      Artigos do Pedido ({orderItems.length || selectedOrder.itemsCount})
+                    </h3>
+                    {orderItems.length === 0 ? (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {selectedOrder.itemsCount} artigo(s) registado(s) neste pedido.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                        {orderItems.map((item) => (
+                          <div key={item.id} className="p-3.5 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
+                                {isSafeImageUrl(item.imageUrl) ? (
+                                  <img
+                                    src={item.imageUrl}
+                                    alt={item.productName}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Package className="w-4 h-4 text-slate-400" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {item.productName}
+                                </p>
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                  {item.quantity} × {formatMZN(item.unitPrice)}
+                                  {item.variation ? ` · ${item.variation}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                            <p className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums shrink-0">
+                              {formatMZN(item.totalPrice)}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Totals Breakdown with Delivery Fee on separate line */}
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4 space-y-2 text-sm">
+                    <div className="flex items-center justify-between gap-3 text-slate-600 dark:text-slate-300">
+                      <span>Subtotal</span>
+                      <span className="font-mono tabular-nums">{formatMZN(selectedOrder.subtotal)}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 text-slate-600 dark:text-slate-300">
+                      <span>Taxa de entrega</span>
+                      <span className="font-mono tabular-nums">{formatMZN(selectedOrder.deliveryFee)}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-700 font-bold text-[#0B1F3A] dark:text-slate-100">
+                      <span>Total Geral</span>
+                      <span className="font-mono text-base tabular-nums">{formatMZN(selectedOrder.total)}</span>
+                    </div>
+                  </div>
+
+                  {/* Delivery & Customer Proof */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1.5">
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Entrega
+                      </p>
+                      <p className="text-slate-800 dark:text-slate-200">
+                        {selectedOrder.deliveryMethod === 'PICKUP'
+                          ? 'Levantamento na Loja'
+                          : [
+                              selectedOrder.deliveryProvince,
+                              selectedOrder.deliveryCity,
+                              selectedOrder.deliveryNeighborhood,
+                            ]
+                              .filter(Boolean)
+                              .join(', ')}
+                      </p>
+                      {selectedOrder.deliveryReference && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Referência: {selectedOrder.deliveryReference}
+                        </p>
+                      )}
+                      {selectedOrder.deliveryInstructions && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Notas: {selectedOrder.deliveryInstructions}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Comprovativo de Pagamento ({selectedOrder.paymentMethod})
+                      </p>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        Estado: {PAYMENT_STATUS_LABELS[selectedOrder.paymentStatus]}
+                      </p>
+                      {selectedOrder.paymentReference || orderPayments[0]?.transactionReference ? (
+                        <p className="font-mono text-xs text-slate-700 dark:text-slate-200">
+                          Referência: {selectedOrder.paymentReference || orderPayments[0]?.transactionReference}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Sem referência de pagamento indicada.
+                        </p>
+                      )}
+                      {(selectedOrder.paymentConfirmationMessage ||
+                        orderPayments[0]?.confirmationMessage) && (
+                        <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words">
+                          {selectedOrder.paymentConfirmationMessage ||
+                            orderPayments[0]?.confirmationMessage}
+                        </div>
+                      )}
+                      {orderPayments[0]?.merchantDestinationNumber && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                          Conta destino: {orderPayments[0].merchantDestinationNumber}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Status Controls */}
+                  {selectedOrder.deliveryStatus !== 'DELIVERED' &&
+                    selectedOrder.deliveryStatus !== 'CANCELLED' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <div>
+                          <label
+                            htmlFor="detail-payment-status"
+                            className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                          >
+                            Actualizar Estado do Pagamento
+                          </label>
+                          <select
+                            id="detail-payment-status"
+                            value={selectedOrder.paymentStatus}
+                            onChange={async (e) => {
+                              const nextPay = e.target.value as OrderPaymentStatus;
+                              await merchantUpdateOrderStatus({
+                                orderId: selectedOrder.id,
+                                customerId: selectedOrder.customerId,
+                                orderNumber: selectedOrder.orderNumber,
+                                deliveryStatus: selectedOrder.deliveryStatus,
+                                paymentStatus: nextPay,
+                              });
+                              await loadMerchantData();
+                              notify(`Pagamento do pedido ${selectedOrder.orderNumber} actualizado.`);
+                            }}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                          >
+                            {(Object.keys(PAYMENT_STATUS_LABELS) as OrderPaymentStatus[]).map(
+                              (st) => (
+                                <option key={st} value={st}>
+                                  {PAYMENT_STATUS_LABELS[st]}
+                                </option>
+                              )
+                            )}
+                          </select>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="detail-delivery-status"
+                            className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                          >
+                            Actualizar Estado da Entrega
+                          </label>
+                          <select
+                            id="detail-delivery-status"
+                            value={selectedOrder.deliveryStatus}
+                            onChange={async (e) => {
+                              const nextDel = e.target.value as DeliveryStatus;
+                              await merchantUpdateOrderStatus({
+                                orderId: selectedOrder.id,
+                                customerId: selectedOrder.customerId,
+                                orderNumber: selectedOrder.orderNumber,
+                                deliveryStatus: nextDel,
+                                paymentStatus: selectedOrder.paymentStatus,
+                              });
+                              await loadMerchantData();
+                              notify(`Entrega do pedido ${selectedOrder.orderNumber} actualizada.`);
+                            }}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                          >
+                            {(Object.keys(DELIVERY_STATUS_LABELS) as DeliveryStatus[]).map((st) => (
+                              <option key={st} value={st}>
+                                {DELIVERY_STATUS_LABELS[st]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportReceiptPDF({
+                          title: `Comprovativo de Pedido · ${merchantStore.name}`,
+                          receiptNumber: selectedOrder.orderNumber,
+                          dateLabel: formatDateTimeMZ(selectedOrder.createdAt),
+                          lines: [
+                            { label: 'Cliente', value: selectedOrder.customerName },
+                            { label: 'Telefone', value: selectedOrder.customerPhone },
+                            { label: 'Subtotal', value: formatMZN(selectedOrder.subtotal) },
+                            { label: 'Taxa de entrega', value: formatMZN(selectedOrder.deliveryFee) },
+                            { label: 'Total', value: formatMZN(selectedOrder.total) },
+                            { label: 'Pagamento', value: selectedOrder.paymentMethod },
+                            {
+                              label: 'Estado Entrega',
+                              value: DELIVERY_STATUS_LABELS[selectedOrder.deliveryStatus],
+                            },
+                          ],
+                          footerNote: `${merchantStore.name} via MEGABAZZAR · 0% comissão.`,
+                          filename: `pedido-${selectedOrder.orderNumber}.pdf`,
+                        })
+                      }
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <Download className="w-4 h-4" />
+                      Recibo PDF
+                    </button>
+                    <a
+                      href={buildWhatsAppLink(
+                        selectedOrder.customerPhone,
+                        `Olá ${selectedOrder.customerName}, falamos da loja ${merchantStore.name} sobre o pedido ${selectedOrder.orderNumber} no MEGABAZZAR.`
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      Contactar Cliente
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : tab === 'pedidos' && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
+                  Pedidos Recebidos ({orders.length})
+                </h2>
+                <div className="relative w-full sm:w-72">
+                  <label htmlFor="orders-search" className="sr-only">
+                    Pesquisar pedidos
+                  </label>
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="orders-search"
+                    type="search"
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    placeholder="Pesquisar nº, cliente ou telefone..."
+                    className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                  />
+                </div>
+              </div>
+
+              {/* Horizontally scrollable status filter row */}
+              <div className="flex flex-nowrap overflow-x-auto gap-2 pb-1">
+                <button
+                  type="button"
+                  onClick={() => setOrderStatusFilter('ALL')}
+                  className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors ${
+                    orderStatusFilter === 'ALL'
+                      ? 'bg-[#0B1F3A] border-[#0B1F3A] dark:bg-orange-500 dark:border-orange-500 text-white'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  Todos ({orders.length})
+                </button>
+                {(Object.keys(DELIVERY_STATUS_LABELS) as DeliveryStatus[]).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setOrderStatusFilter(st)}
+                    className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors ${
+                      orderStatusFilter === st
+                        ? 'bg-[#0B1F3A] border-[#0B1F3A] dark:bg-orange-500 dark:border-orange-500 text-white'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {DELIVERY_STATUS_LABELS[st]}
+                  </button>
+                ))}
+              </div>
+
+              {filteredOrders.length === 0 ? (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                  {orders.length === 0
+                    ? 'Ainda não recebeste encomendas.'
+                    : 'Nenhum pedido corresponde à pesquisa ou filtro seleccionado.'}
+                </div>
+              ) : (
+                filteredOrders.map((order) => (
                   <div
                     key={order.id}
                     className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4"
@@ -1411,12 +2071,18 @@ export const MerchantDashboardPage: React.FC = () => {
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-slate-600 dark:text-slate-300">
-                      <div>
+                      <div className="space-y-1">
                         <p className="font-semibold text-slate-900 dark:text-slate-100">Entrega</p>
-                        <p className="mt-0.5">
+                        <p>
                           {order.deliveryMethod === 'PICKUP'
                             ? 'Levantamento na Loja'
-                            : `${order.deliveryProvince}, ${order.deliveryCity} — ${order.deliveryNeighborhood} (${order.deliveryReference})`}
+                            : `${order.deliveryProvince}, ${order.deliveryCity} — ${order.deliveryNeighborhood}`}
+                        </p>
+                        <p className="font-mono text-slate-700 dark:text-slate-200 tabular-nums">
+                          Subtotal: {formatMZN(order.subtotal)}
+                        </p>
+                        <p className="font-mono text-slate-700 dark:text-slate-200 tabular-nums">
+                          Taxa de entrega: {formatMZN(order.deliveryFee)}
                         </p>
                       </div>
                       <div>
@@ -1428,76 +2094,21 @@ export const MerchantDashboardPage: React.FC = () => {
                           {order.paymentReference ? ` · Ref: ${order.paymentReference}` : ''}
                         </p>
                         {order.paymentConfirmationMessage && (
-                          <p className="mt-1 p-2 rounded bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-700 dark:text-slate-200">
+                          <p className="mt-1 p-2 rounded bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-700 dark:text-slate-200 line-clamp-2">
                             {order.paymentConfirmationMessage}
                           </p>
                         )}
                       </div>
                     </div>
 
-                    {order.deliveryStatus !== 'DELIVERED' && order.deliveryStatus !== 'CANCELLED' && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                            Actualizar Estado do Pagamento
-                          </label>
-                          <select
-                            value={order.paymentStatus}
-                            onChange={async (e) => {
-                              const nextPay = e.target.value as OrderPaymentStatus;
-                              await merchantUpdateOrderStatus({
-                                orderId: order.id,
-                                customerId: order.customerId,
-                                orderNumber: order.orderNumber,
-                                deliveryStatus: order.deliveryStatus,
-                                paymentStatus: nextPay,
-                              });
-                              await loadMerchantData();
-                              notify(`Pagamento do pedido ${order.orderNumber} actualizado.`);
-                            }}
-                            className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                          >
-                            {(Object.keys(PAYMENT_STATUS_LABELS) as OrderPaymentStatus[]).map(
-                              (st) => (
-                                <option key={st} value={st}>
-                                  {PAYMENT_STATUS_LABELS[st]}
-                                </option>
-                              )
-                            )}
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                            Actualizar Estado da Entrega
-                          </label>
-                          <select
-                            value={order.deliveryStatus}
-                            onChange={async (e) => {
-                              const nextDel = e.target.value as DeliveryStatus;
-                              await merchantUpdateOrderStatus({
-                                orderId: order.id,
-                                customerId: order.customerId,
-                                orderNumber: order.orderNumber,
-                                deliveryStatus: nextDel,
-                                paymentStatus: order.paymentStatus,
-                              });
-                              await loadMerchantData();
-                              notify(`Entrega do pedido ${order.orderNumber} actualizada.`);
-                            }}
-                            className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                          >
-                            {(Object.keys(DELIVERY_STATUS_LABELS) as DeliveryStatus[]).map((st) => (
-                              <option key={st} value={st}>
-                                {DELIVERY_STATUS_LABELS[st]}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                    )}
-
                     <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Link
+                        to={`/painel/pedidos/${order.id}`}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 text-white text-xs font-semibold"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Ver Detalhe
+                      </Link>
                       <button
                         type="button"
                         onClick={() =>
@@ -1509,7 +2120,7 @@ export const MerchantDashboardPage: React.FC = () => {
                               { label: 'Cliente', value: order.customerName },
                               { label: 'Telefone', value: order.customerPhone },
                               { label: 'Subtotal', value: formatMZN(order.subtotal) },
-                              { label: 'Entrega', value: formatMZN(order.deliveryFee) },
+                              { label: 'Taxa de entrega', value: formatMZN(order.deliveryFee) },
                               { label: 'Total', value: formatMZN(order.total) },
                               { label: 'Pagamento', value: order.paymentMethod },
                               {
@@ -1521,10 +2132,10 @@ export const MerchantDashboardPage: React.FC = () => {
                             filename: `pedido-${order.orderNumber}.pdf`,
                           })
                         }
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        Imprimir / PDF Recibo
+                        Recibo PDF
                       </button>
                       <a
                         href={buildWhatsAppLink(
@@ -1533,7 +2144,7 @@ export const MerchantDashboardPage: React.FC = () => {
                         )}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         Contactar Cliente
@@ -1564,80 +2175,87 @@ export const MerchantDashboardPage: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="pay-mpesa-number" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Número M-Pesa (Vodacom)
                   </label>
                   <input
+                    id="pay-mpesa-number"
                     type="tel"
                     value={mpesaNumber}
                     onChange={(e) => setMpesaNumber(e.target.value)}
                     placeholder="Ex.: 84 000 0000"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="pay-mpesa-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Nome do Titular M-Pesa
                   </label>
                   <input
+                    id="pay-mpesa-name"
                     type="text"
                     value={mpesaAccountName}
                     onChange={(e) => setMpesaAccountName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="pay-emola-number" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Número e-Mola (Movitel)
                   </label>
                   <input
+                    id="pay-emola-number"
                     type="tel"
                     value={emolaNumber}
                     onChange={(e) => setEmolaNumber(e.target.value)}
                     placeholder="Ex.: 86 / 87 000 0000"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="pay-emola-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Nome do Titular e-Mola
                   </label>
                   <input
+                    id="pay-emola-name"
                     type="text"
                     value={emolaAccountName}
                     onChange={(e) => setEmolaAccountName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="pay-mkesh-number" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Número mKesh (Tmcel)
                   </label>
                   <input
+                    id="pay-mkesh-number"
                     type="tel"
                     value={mkeshNumber}
                     onChange={(e) => setMkeshNumber(e.target.value)}
                     placeholder="Ex.: 82 / 83 000 0000"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="pay-mkesh-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Nome do Titular mKesh
                   </label>
                   <input
+                    id="pay-mkesh-name"
                     type="text"
                     value={mkeshAccountName}
                     onChange={(e) => setMkeshAccountName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
               </div>
 
-              <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+              <label htmlFor="pay-accepts-cod" className="inline-flex items-center gap-2 min-h-[44px] text-sm text-slate-700 dark:text-slate-300">
                 <input
+                  id="pay-accepts-cod"
                   type="checkbox"
                   checked={acceptsCod}
                   onChange={(e) => setAcceptsCod(e.target.checked)}
@@ -1646,10 +2264,11 @@ export const MerchantDashboardPage: React.FC = () => {
               </label>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="pay-instructions" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Instruções de Pagamento para os Clientes
                 </label>
                 <textarea
+                  id="pay-instructions"
                   rows={2}
                   value={payInstructions}
                   onChange={(e) => setPayInstructions(e.target.value)}
@@ -1667,7 +2286,7 @@ export const MerchantDashboardPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="px-6 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-sm font-semibold"
+                className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-sm font-semibold"
               >
                 {paymentAccount ? 'Actualizar Contas de Pagamento' : 'Guardar Contas de Pagamento'}
               </button>
@@ -1678,28 +2297,29 @@ export const MerchantDashboardPage: React.FC = () => {
           {tab === 'definicoes' && (
             <form
               onSubmit={handleSaveStoreSettings}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5"
             >
               <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-                Definições da Vitrine
+                Definições da Loja
               </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Logótipo da Loja
-                  </label>
+                  </span>
                   <div className="flex items-center gap-3">
                     {isSafeImageUrl(sLogo) && (
                       <img
                         src={sLogo}
-                        alt="Logo"
+                        alt="Logótipo"
                         className="w-14 h-14 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
                       />
                     )}
-                    <label className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer">
+                    <label htmlFor="store-logo-upload" className="inline-flex items-center min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer">
                       Carregar Logo
                       <input
+                        id="store-logo-upload"
                         type="file"
                         accept="image/*"
                         className="hidden"
@@ -1715,20 +2335,21 @@ export const MerchantDashboardPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Banner da Loja
-                  </label>
+                  <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Capa / Banner da Loja
+                  </span>
                   <div className="flex items-center gap-3">
                     {isSafeImageUrl(sBanner) && (
                       <img
                         src={sBanner}
-                        alt="Banner"
+                        alt="Capa"
                         className="w-24 h-14 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
                       />
                     )}
-                    <label className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer">
-                      Carregar Banner
+                    <label htmlFor="store-banner-upload" className="inline-flex items-center min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer">
+                      Carregar Capa
                       <input
+                        id="store-banner-upload"
                         type="file"
                         accept="image/*"
                         className="hidden"
@@ -1745,13 +2366,14 @@ export const MerchantDashboardPage: React.FC = () => {
 
                 <div className="sm:col-span-2 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    <label htmlFor="store-type" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Tipo de Actividade no MEGABAZZAR
                     </label>
                     <select
+                      id="store-type"
                       value={sStoreType}
                       onChange={(e) => setSStoreType(e.target.value as StoreOfferType)}
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                     >
                       {(Object.keys(STORE_OFFER_TYPE_LABELS) as StoreOfferType[]).map((t) => (
                         <option key={t} value={t}>
@@ -1764,13 +2386,14 @@ export const MerchantDashboardPage: React.FC = () => {
                   {(sStoreType === 'SERVICES' || sStoreType === 'HYBRID') && (
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        <label htmlFor="store-service-category" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Especialidade / Profissão
                         </label>
                         <select
+                          id="store-service-category"
                           value={sServiceCategory}
                           onChange={(e) => setSServiceCategory(e.target.value)}
-                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                         >
                           {SERVICE_PROFESSIONS.map((prof) => (
                             <option key={prof.slug} value={prof.slug}>
@@ -1780,27 +2403,29 @@ export const MerchantDashboardPage: React.FC = () => {
                         </select>
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        <label htmlFor="store-service-rate" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Tarifa / Preço de Referência
                         </label>
                         <input
+                          id="store-service-rate"
                           type="text"
                           value={sServiceRateLabel}
                           onChange={(e) => setSServiceRateLabel(e.target.value)}
-                          placeholder="Ex.: Desde 1.200 MT / dia"
-                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                          placeholder="Ex.: Desde 1 200 MT / dia"
+                          className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        <label htmlFor="store-service-experience" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Experiência Profissional
                         </label>
                         <input
+                          id="store-service-experience"
                           type="text"
                           value={sServiceExperience}
                           onChange={(e) => setSServiceExperience(e.target.value)}
                           placeholder="Ex.: 6 anos de experiência"
-                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                         />
                       </div>
                     </div>
@@ -1808,46 +2433,50 @@ export const MerchantDashboardPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="store-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Nome da Loja / Profissional
                   </label>
                   <input
+                    id="store-name"
                     type="text"
                     required
                     value={sName}
                     onChange={(e) => setSName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">WhatsApp</label>
+                  <label htmlFor="store-whatsapp" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">WhatsApp</label>
                   <input
+                    id="store-whatsapp"
                     type="tel"
                     required
                     value={sWhatsapp}
                     onChange={(e) => setSWhatsapp(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="store-phone" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Telefone
                   </label>
                   <input
+                    id="store-phone"
                     type="tel"
                     value={sPhone}
                     onChange={(e) => setSPhone(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="store-province" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Província
                   </label>
                   <select
+                    id="store-province"
                     value={sProvince}
                     onChange={(e) => setSProvince(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   >
                     {MOZAMBIQUE_PROVINCES.map((p) => (
                       <option key={p} value={p}>
@@ -1857,75 +2486,82 @@ export const MerchantDashboardPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Cidade</label>
+                  <label htmlFor="store-city" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Cidade</label>
                   <input
+                    id="store-city"
                     type="text"
                     value={sCity}
                     onChange={(e) => setSCity(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="store-location" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Endereço / Referência
                   </label>
                   <input
+                    id="store-location"
                     type="text"
                     value={sLocation}
                     onChange={(e) => setSLocation(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="store-hours" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Horário de Funcionamento
                   </label>
                   <input
+                    id="store-hours"
                     type="text"
                     value={sHours}
                     onChange={(e) => setSHours(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="store-delivery-fee" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Taxa de Entrega Local (MT)
                   </label>
                   <input
+                    id="store-delivery-fee"
                     type="number"
                     min="0"
                     value={sFee}
                     onChange={(e) => setSFee(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="store-delivery-areas" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Zonas de Entrega
                   </label>
                   <input
+                    id="store-delivery-areas"
                     type="text"
                     value={sAreas}
                     onChange={(e) => setSAreas(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="store-delivery-time" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Prazo Estimado de Entrega
                   </label>
                   <input
+                    id="store-delivery-time"
                     type="text"
                     value={sEstTime}
                     onChange={(e) => setSEstTime(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Descrição</label>
+                <label htmlFor="store-description" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Descrição</label>
                 <textarea
+                  id="store-description"
                   rows={3}
                   value={sDesc}
                   onChange={(e) => setSDesc(e.target.value)}
@@ -1933,17 +2569,108 @@ export const MerchantDashboardPage: React.FC = () => {
                 />
               </div>
 
+              {/* Editable M-Pesa, e-Mola and mKesh numbers inside Store Settings */}
+              <div className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-4">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Números de Pagamento Directo (M-Pesa, e-Mola e mKesh)
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Estes números são apresentados aos clientes no checkout para pagarem directamente à tua loja.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="settings-mpesa-number" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Número M-Pesa
+                    </label>
+                    <input
+                      id="settings-mpesa-number"
+                      type="tel"
+                      value={mpesaNumber}
+                      onChange={(e) => setMpesaNumber(e.target.value)}
+                      placeholder="Ex.: 84 000 0000"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-mpesa-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Titular M-Pesa
+                    </label>
+                    <input
+                      id="settings-mpesa-name"
+                      type="text"
+                      value={mpesaAccountName}
+                      onChange={(e) => setMpesaAccountName(e.target.value)}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-emola-number" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Número e-Mola
+                    </label>
+                    <input
+                      id="settings-emola-number"
+                      type="tel"
+                      value={emolaNumber}
+                      onChange={(e) => setEmolaNumber(e.target.value)}
+                      placeholder="Ex.: 86 / 87 000 0000"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-emola-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Titular e-Mola
+                    </label>
+                    <input
+                      id="settings-emola-name"
+                      type="text"
+                      value={emolaAccountName}
+                      onChange={(e) => setEmolaAccountName(e.target.value)}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-mkesh-number" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Número mKesh
+                    </label>
+                    <input
+                      id="settings-mkesh-number"
+                      type="tel"
+                      value={mkeshNumber}
+                      onChange={(e) => setMkeshNumber(e.target.value)}
+                      placeholder="Ex.: 82 / 83 000 0000"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-mkesh-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Titular mKesh
+                    </label>
+                    <input
+                      id="settings-mkesh-name"
+                      type="text"
+                      value={mkeshAccountName}
+                      onChange={(e) => setMkeshAccountName(e.target.value)}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="flex flex-wrap gap-6">
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+                <label htmlFor="store-pickup" className="inline-flex items-center gap-2 min-h-[44px] text-sm text-slate-700 dark:text-slate-300">
                   <input
+                    id="store-pickup"
                     type="checkbox"
                     checked={sPickup}
                     onChange={(e) => setSPickup(e.target.checked)}
                   />
                   Levantamento na loja
                 </label>
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+                <label htmlFor="store-delivery" className="inline-flex items-center gap-2 min-h-[44px] text-sm text-slate-700 dark:text-slate-300">
                   <input
+                    id="store-delivery"
                     type="checkbox"
                     checked={sDelivery}
                     onChange={(e) => setSDelivery(e.target.checked)}
@@ -1954,7 +2681,7 @@ export const MerchantDashboardPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="px-6 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-sm font-semibold"
+                className="min-h-[44px] w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-sm font-semibold"
               >
                 Guardar Definições da Loja
               </button>
@@ -1965,59 +2692,78 @@ export const MerchantDashboardPage: React.FC = () => {
           {tab === 'assinatura' && (
             <div className="space-y-8">
               {/* Current Plan Summary */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 grid grid-cols-1 sm:grid-cols-4 gap-4">
-                <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Estado Actual</p>
-                  <p className="mt-1 font-display text-lg font-bold text-[#0B1F3A] dark:text-orange-400">
-                    {SUBSCRIPTION_STATUS_LABELS[merchantStore.subscriptionStatus]}
-                  </p>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+                  <div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Estado da Assinatura</p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+                      <span
+                        className={`inline-flex items-center px-3 py-1 rounded-lg text-sm font-bold ${subscriptionBadge.className}`}
+                      >
+                        {subscriptionBadge.label}
+                      </span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        {SUBSCRIPTION_STATUS_LABELS[merchantStore.subscriptionStatus]}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowRenewForm(true);
+                      setTimeout(() => {
+                        renewFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 50);
+                    }}
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shrink-0"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    Renovar
+                  </button>
                 </div>
-                <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Modalidade / Plano</p>
-                  <p className="mt-1 font-semibold text-slate-900 dark:text-slate-100">
-                    {merchantSubscription
-                      ? `${SUBSCRIPTION_PLAN_LABELS[merchantSubscription.planType]}${
-                          merchantSubscription.startDate && merchantSubscription.expirationDate
-                            ? ` (${Math.max(
-                                0,
-                                Math.round(
-                                  (new Date(merchantSubscription.expirationDate).getTime() -
-                                    new Date(merchantSubscription.startDate).getTime()) /
-                                    (1000 * 60 * 60 * 24)
-                                )
-                              )} dias)`
-                            : ''
-                        }`
-                      : 'Pendente'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Data de Expiração</p>
-                  <p className="mt-1 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                    {formatDateMZ(
-                      merchantSubscription?.expirationDate || merchantStore.subscriptionExpiresAt
-                    )}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Dias Restantes</p>
-                  <p className="mt-1 font-mono text-lg font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {daysRemaining !== null && daysRemaining > 0 ? `${daysRemaining} dias` : '—'}
-                  </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Modalidade / Plano</p>
+                    <p className="mt-1 font-semibold text-slate-900 dark:text-slate-100">
+                      {merchantSubscription
+                        ? `${SUBSCRIPTION_PLAN_LABELS[merchantSubscription.planType]}`
+                        : 'Pendente'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Data de Expiração</p>
+                    <p className="mt-1 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {formatDateMZ(
+                        merchantSubscription?.expirationDate || merchantStore.subscriptionExpiresAt
+                      )}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Dias Restantes</p>
+                    <p className="mt-1 font-mono text-lg font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                      {daysRemaining !== null && daysRemaining > 0 ? `${daysRemaining} dias` : '—'}
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              {/* Manual Payment Submission Form */}
-              <SubscriptionPaymentForm
-                store={merchantStore}
-                merchantName={profile?.fullName || firebaseUser.displayName || merchantStore.name}
-                settings={platformSettings}
-                currentPlanType={merchantSubscription?.planType}
-                onSubmitted={async () => {
-                  await refreshMerchantStore();
-                  await loadMerchantData();
-                }}
-              />
+              {/* Manual Payment Submission Form (opened via Renovar or automatically if not active) */}
+              {(showRenewForm || merchantStore.subscriptionStatus !== 'ACTIVE') && (
+                <div ref={renewFormRef}>
+                  <SubscriptionPaymentForm
+                    store={merchantStore}
+                    merchantName={profile?.fullName || firebaseUser.displayName || merchantStore.name}
+                    settings={platformSettings}
+                    currentPlanType={merchantSubscription?.planType}
+                    onSubmitted={async () => {
+                      setShowRenewForm(false);
+                      await refreshMerchantStore();
+                      await loadMerchantData();
+                    }}
+                  />
+                </div>
+              )}
 
               {/* Submissions Tracking History */}
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
@@ -2116,7 +2862,7 @@ export const MerchantDashboardPage: React.FC = () => {
                               filename: `recibo-assinatura-${rec.receiptNumber}.pdf`,
                             })
                           }
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                         >
                           <Download className="w-3.5 h-3.5" />
                           Recibo PDF

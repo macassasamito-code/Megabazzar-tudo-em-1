@@ -217,14 +217,14 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
                 <button
                   type="button"
                   onClick={() => setDestinationNumber(c.number)}
-                  className="px-3 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold"
+                  className="px-3 py-2 min-h-[44px] rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold"
                 >
-                  {destinationNumber === c.number ? 'Selecionado' : 'Usar'}
+                  {destinationNumber === c.number ? 'Seleccionado' : 'Usar'}
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleCopy(c.number)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white text-[#0B1F3A] hover:bg-slate-100 text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg bg-white text-[#0B1F3A] hover:bg-slate-100 text-xs font-semibold"
                 >
                   {copiedContact === c.number ? (
                     <>
@@ -248,7 +248,7 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
           </p>
           <ol className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs text-slate-200 list-decimal pl-4">
             <li>Escolha o plano de assinatura (Mensal ou Trimestral).</li>
-            <li>Selecione um dos contactos oficiais acima ({settings.officialContact1} ou {settings.officialContact2}).</li>
+            <li>Seleccione um dos contactos oficiais acima ({settings.officialContact1} ou {settings.officialContact2}).</li>
             <li>Efectue o pagamento via M-Pesa, e-Mola ou mKesh.</li>
             <li>Abra a mensagem SMS de confirmação recebida no seu telemóvel.</li>
             <li>Copie a mensagem completa de confirmação.</li>
@@ -302,71 +302,76 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="sub-merchant-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Nome do Comerciante *
             </label>
             <input
+              id="sub-merchant-name"
               type="text"
               required
               value={merchantName}
               onChange={(e) => setMerchantName(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="sub-store-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Nome da Loja *
             </label>
             <input
+              id="sub-store-name"
               type="text"
               readOnly
               value={store.name}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-300"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-300"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Plano Selecionado *
+            <label htmlFor="sub-plan-type" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Plano Seleccionado *
             </label>
             <select
+              id="sub-plan-type"
               value={planType}
               onChange={(e) => handlePlanSelect(e.target.value as SubscriptionPlanType)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
             >
               <option value="MONTHLY">
-                Mensal — {settings.monthlyPrice} MT ({settings.monthlyDurationDays} dias)
+                Mensal — {formatMZN(settings.monthlyPrice)} ({settings.monthlyDurationDays} dias)
               </option>
               <option value="QUARTERLY">
-                Trimestral — {settings.quarterlyPrice} MT ({settings.quarterlyDurationDays} dias ·
+                Trimestral — {formatMZN(settings.quarterlyPrice)} ({settings.quarterlyDurationDays} dias ·
                 Mais Económico)
               </option>
             </select>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="sub-amount-paid" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Valor Pago (MT) *
             </label>
             <input
+              id="sub-amount-paid"
               type="number"
               required
               min="1"
               value={amountPaid}
               onChange={(e) => setAmountPaid(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="sub-payment-method" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Método de Pagamento *
             </label>
             <select
+              id="sub-payment-method"
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value as MobileMoneyMethod)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
             >
               <option value="M-Pesa">M-Pesa</option>
               <option value="e-Mola">e-Mola</option>
@@ -375,13 +380,14 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="sub-destination-number" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Número de Destino do Pagamento *
             </label>
             <select
+              id="sub-destination-number"
               value={destinationNumber}
               onChange={(e) => setDestinationNumber(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-mono bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-mono bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
             >
               <option value={settings.officialContact1}>{settings.officialContact1}</option>
               <option value={settings.officialContact2}>{settings.officialContact2}</option>
@@ -390,23 +396,25 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+          <label htmlFor="sub-tx-ref" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
             Referência da Transacção (se disponível)
           </label>
           <input
+            id="sub-tx-ref"
             type="text"
             value={transactionReference}
             onChange={(e) => setTransactionReference(e.target.value)}
             placeholder="Ex.: 9K28L01MXP (cada referência só pode ser usada uma única vez)"
-            className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm font-mono"
+            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm font-mono"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+          <label htmlFor="sub-confirm-msg" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
             Mensagem Completa de Confirmação de Pagamento *
           </label>
           <textarea
+            id="sub-confirm-msg"
             rows={5}
             required
             minLength={10}
@@ -418,14 +426,14 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+          <label htmlFor="sub-proof-file" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
             Captura de Ecrã / Comprovativo (Opcional)
           </label>
           <div className="flex flex-wrap items-center gap-4">
-            <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+            <label htmlFor="sub-proof-file" className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
               <ImagePlus className="w-4 h-4" />
               Carregar Imagem do Comprovativo
-              <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
+              <input id="sub-proof-file" type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
             </label>
             {screenshotDataUrl && (
               <div className="flex items-center gap-3">
@@ -437,7 +445,7 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
                 <button
                   type="button"
                   onClick={() => setScreenshotDataUrl('')}
-                  className="text-xs text-red-600 dark:text-red-400 font-semibold hover:underline"
+                  className="min-h-[44px] px-2 text-xs text-red-600 dark:text-red-400 font-semibold hover:underline"
                 >
                   Remover
                 </button>
@@ -454,8 +462,9 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
           </span>
         </div>
 
-        <label className="flex items-start gap-2.5 text-sm text-slate-800 dark:text-slate-200 cursor-pointer">
+        <label htmlFor="sub-confirm-check" className="flex items-start gap-2.5 text-sm text-slate-800 dark:text-slate-200 cursor-pointer">
           <input
+            id="sub-confirm-check"
             type="checkbox"
             required
             checked={confirmedDeclaration}
@@ -463,7 +472,7 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
             className="mt-1 rounded border-slate-300 dark:border-slate-600"
           />
           <span>
-            Confirmo que os dados e a mensagem de pagamento enviados correspondem à transação que
+            Confirmo que os dados e a mensagem de pagamento enviados correspondem à transacção que
             realizei.
           </span>
         </label>

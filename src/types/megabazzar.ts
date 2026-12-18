@@ -5,7 +5,7 @@ export type UserRole = 'CUSTOMER' | 'MERCHANT' | 'SUPER_ADMIN';
 export type StoreStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
 
 export type StoreOfferType = 'PRODUCTS' | 'SERVICES' | 'DIGITAL' | 'HYBRID';
-export type ProductFormatType = 'PHYSICAL' | 'DIGITAL';
+export type ProductFormatType = 'PHYSICAL' | 'DIGITAL' | 'SERVICE';
 
 export type SubscriptionStatus =
   | 'PENDING_PAYMENT'

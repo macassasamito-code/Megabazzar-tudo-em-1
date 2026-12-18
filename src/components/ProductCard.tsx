@@ -30,6 +30,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
   const isDemo = isDemoProductId(product.id);
   const isDigital =
     product.productType === 'DIGITAL' || product.categoryId === 'ebooks-cursos';
+  const isService = product.productType === 'SERVICE';
 
   const handleQuickAdd = async () => {
     await addToCart(product, 1, product.variations?.[0] || '');
@@ -88,18 +89,34 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
             {product.storeName}
           </Link>
           {isDigital ? (
-            <span className="font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
-              {' '}· Digital
-            </span>
+            <>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>{' '}
+              <span className="font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                Digital
+              </span>
+            </>
+          ) : isService ? (
+            <>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>{' '}
+              <span className="font-semibold text-sky-700 dark:text-sky-400 shrink-0">
+                Serviço
+              </span>
+            </>
           ) : (
             categoryName && (
-              <span className="hidden sm:inline">{' '}· {categoryName}</span>
+              <>
+                <span aria-hidden="true" className="hidden sm:inline text-slate-300 dark:text-slate-600">·</span>{' '}
+                <span className="hidden sm:inline">{categoryName}</span>
+              </>
             )
           )}
           {isDemo && (
-            <span className="text-orange-600 dark:text-orange-400 font-medium shrink-0 hidden sm:inline">
-              {' '}· Exemplo
-            </span>
+            <>
+              <span aria-hidden="true" className="hidden sm:inline text-slate-300 dark:text-slate-600">·</span>{' '}
+              <span className="text-orange-600 dark:text-orange-400 font-medium shrink-0 hidden sm:inline">
+                Exemplo
+              </span>
+            </>
           )}
         </div>
 
@@ -113,7 +130,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
         <p className="mt-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
           {isDigital
             ? product.digitalFormat || 'Entrega Digital'
-            : `${product.province || 'Moçambique'}${product.stock > 0 ? ` · ${product.stock} un.` : ' · Esgotado'}`}
+            : isService
+              ? product.province || 'Prestação de Serviço'
+              : `${product.province || 'Moçambique'}${product.stock > 0 ? ` · ${product.stock} un.` : ' · Esgotado'}`}
         </p>
 
         <div className="mt-auto pt-2.5 sm:pt-3.5 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
@@ -129,8 +148,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
               )}
             </div>
             {hasDiscount && (
-              <p className="text-[10px] sm:text-xs text-slate-400 dark:text-slate-500 tabular-nums mt-0.5">
-                <span className="sr-only"> Antes: </span>
+              <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                <span>Antes: </span>
                 <del>{formatMZN(product.price)}</del>
               </p>
             )}
@@ -138,9 +157,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
 
           <button
             type="button"
-            disabled={!isDigital && product.stock <= 0}
+            disabled={!isDigital && !isService && product.stock <= 0}
             onClick={() => void handleQuickAdd()}
-            className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold transition-colors min-h-[36px] sm:min-h-[40px] whitespace-nowrap shrink-0 ${
+            className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold transition-colors min-h-[44px] whitespace-nowrap shrink-0 ${
               justAdded
                 ? 'bg-emerald-600 text-white'
                 : 'bg-[#0B1F3A] dark:bg-orange-500 hover:bg-orange-500 dark:hover:bg-orange-600 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-500 dark:disabled:text-slate-500 text-white'
@@ -154,7 +173,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
             ) : (
               <>
                 <ShoppingCart className="w-3.5 h-3.5" />
-                {isDigital || product.stock > 0 ? 'Adicionar' : 'Esgotado'}
+                {isDigital || isService || product.stock > 0 ? 'Adicionar' : 'Esgotado'}
               </>
             )}
           </button>

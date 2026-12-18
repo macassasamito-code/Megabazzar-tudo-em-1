@@ -117,7 +117,7 @@
         "name": { "type": "string", "minLength": 2, "maxLength": 160 },
         "description": { "type": "string", "maxLength": 2000 },
         "categoryId": { "type": "string", "maxLength": 80 },
-        "productType": { "type": "string", "enum": ["PHYSICAL", "DIGITAL"] },
+        "productType": { "type": "string", "enum": ["PHYSICAL", "DIGITAL", "SERVICE"] },
         "digitalFormat": { "type": "string", "maxLength": 80 },
         "digitalAccessInfo": { "type": "string", "maxLength": 600 },
         "price": { "type": "number" },

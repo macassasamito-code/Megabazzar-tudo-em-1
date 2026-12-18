@@ -4,7 +4,7 @@
  */
 
 import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
@@ -74,9 +74,26 @@ const ScrollToTop: React.FC = () => {
   return null;
 };
 
+const ComercianteRedirect: React.FC = () => {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const tab = params.get('tab');
+  const map: Record<string, string> = {
+    resumo: '/painel',
+    produtos: '/painel/produtos',
+    pedidos: '/painel/pedidos',
+    pagamentos: '/painel/pagamentos',
+    assinatura: '/painel/assinatura',
+    definicoes: '/painel/definicoes',
+    loja: '/painel/definicoes',
+    portfolio: '/painel/produtos',
+  };
+  return <Navigate to={map[tab || ''] || '/painel'} replace />;
+};
+
 const AppShell: React.FC = () => {
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-14 lg:pb-0 transition-colors duration-200">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-14 md:pb-0 transition-colors duration-200">
       <ScrollToTop />
       <Navbar />
       <main className="flex-1">
@@ -91,7 +108,14 @@ const AppShell: React.FC = () => {
             <Route path="/abrir-loja" element={<MerchantRegisterPage />} />
             <Route path="/checkout" element={<CheckoutPage />} />
             <Route path="/conta" element={<CustomerAccountPage />} />
-            <Route path="/comerciante" element={<MerchantDashboardPage />} />
+            <Route path="/painel" element={<MerchantDashboardPage />} />
+            <Route path="/painel/produtos" element={<MerchantDashboardPage />} />
+            <Route path="/painel/pedidos" element={<MerchantDashboardPage />} />
+            <Route path="/painel/pedidos/:orderId" element={<MerchantDashboardPage />} />
+            <Route path="/painel/pagamentos" element={<MerchantDashboardPage />} />
+            <Route path="/painel/assinatura" element={<MerchantDashboardPage />} />
+            <Route path="/painel/definicoes" element={<MerchantDashboardPage />} />
+            <Route path="/comerciante" element={<ComercianteRedirect />} />
             <Route path="/painel-demo" element={<DemoMerchantPanelPage />} />
             <Route path="/admin" element={<AdminDashboardPage />} />
             <Route path="/apresentacao" element={<LaunchPresentationPage />} />

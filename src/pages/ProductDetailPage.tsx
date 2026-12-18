@@ -223,14 +223,12 @@ export const ProductDetailPage: React.FC = () => {
             <div className="relative aspect-[4/3] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden flex items-center justify-center group">
               {images[selectedImage] ? (
                 <>
-                  <button
-                    type="button"
+                  <div
                     onClick={() => {
                       setIsZoomed2x(false);
                       setZoomModalOpen(true);
                     }}
-                    aria-label={`Ampliar imagem de ${product.name}`}
-                    className="w-full h-full block cursor-zoom-in focus:outline-none"
+                    className="w-full h-full block cursor-zoom-in"
                   >
                     <img
                       src={images[selectedImage]}
@@ -238,14 +236,14 @@ export const ProductDetailPage: React.FC = () => {
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                     />
-                  </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
                       setIsZoomed2x(false);
                       setZoomModalOpen(true);
                     }}
-                    aria-label="Ampliar foto do produto"
+                    aria-label={`Ampliar imagem de ${product.name}`}
                     className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/75 hover:bg-slate-900 text-white text-xs font-semibold backdrop-blur-sm min-h-[44px] transition-colors"
                   >
                     <ZoomIn className="w-4 h-4" />
@@ -351,8 +349,8 @@ export const ProductDetailPage: React.FC = () => {
                 {formatMZN(activePrice)}
               </span>
               {hasDiscount && (
-                <span className="text-base text-slate-400 dark:text-slate-500 tabular-nums">
-                  <span className="sr-only"> Antes: </span>
+                <span className="text-base text-slate-500 dark:text-slate-400 tabular-nums">
+                  <span>Antes: </span>
                   <del>{formatMZN(product.price)}</del>
                 </span>
               )}

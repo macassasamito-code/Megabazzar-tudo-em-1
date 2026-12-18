@@ -25,10 +25,12 @@ export function getSiteDisplayHost(): string {
 
 export function formatMZN(amount: number): string {
   if (!Number.isFinite(amount)) return '0 MT';
-  return `${new Intl.NumberFormat('pt-MZ', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(amount)} MT`;
+  const rounded = Math.round((amount + Number.EPSILON) * 100) / 100;
+  const isNegative = rounded < 0;
+  const [intPart, decPart] = Math.abs(rounded).toString().split('.');
+  const groupedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const formattedDec = decPart ? `,${decPart}` : '';
+  return `${isNegative ? '-' : ''}${groupedInt}${formattedDec} MT`;
 }
 
 export function toDate(value?: Timestamp | string | Date | null): Date | null {
@@ -287,11 +289,11 @@ export function compressImageFile(
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) {
-      reject(new Error('Selecione um ficheiro de imagem válido (JPG, PNG ou WebP).'));
+      reject(new Error('Seleccione um ficheiro de imagem válido (JPG, PNG ou WebP).'));
       return;
     }
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Falha ao ler a imagem selecionada.'));
+    reader.onerror = () => reject(new Error('Falha ao ler a imagem seleccionada.'));
     reader.onload = () => {
       const img = new Image();
       img.onerror = () => reject(new Error('Não foi possível processar a imagem.'));

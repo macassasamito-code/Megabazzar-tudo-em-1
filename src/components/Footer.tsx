@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { LOGO_URL } from './Navbar';
 import { PWAInstallButton } from './PWAInstallButton';
+import { formatMZN } from '../utils/format';
 
 export const Footer: React.FC = () => {
   const { platformSettings, merchantStore } = useAuth();
@@ -53,7 +54,7 @@ export const Footer: React.FC = () => {
             </li>
             <li>
               <Link
-                to={merchantStore ? '/comerciante' : '/abrir-loja'}
+                to={merchantStore ? '/painel' : '/abrir-loja'}
                 className="hover:text-orange-400 transition-colors"
               >
                 {merchantStore
@@ -79,12 +80,12 @@ export const Footer: React.FC = () => {
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-white">Assinaturas de Lojas</h3>
           <p className="text-sm tabular-nums">
-            Mensal: <strong className="text-white">{platformSettings.monthlyPrice} MT</strong> (
+            Mensal: <strong className="text-white">{formatMZN(platformSettings.monthlyPrice)}</strong> (
             {platformSettings.monthlyDurationDays} dias)
           </p>
           <p className="text-sm tabular-nums">
             Trimestral:{' '}
-            <strong className="text-orange-400">{platformSettings.quarterlyPrice} MT</strong> (
+            <strong className="text-orange-400">{formatMZN(platformSettings.quarterlyPrice)}</strong> (
             {platformSettings.quarterlyDurationDays} dias)
           </p>
           <div className="pt-2 text-xs text-slate-400 space-y-1">

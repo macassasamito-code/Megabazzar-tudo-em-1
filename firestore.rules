@@ -174,7 +174,7 @@ service cloud.firestore {
         && isNonEmptyString(data.name, 160)
         && data.description is string && data.description.size() <= 2000
         && isNonEmptyString(data.categoryId, 80)
-        && (!('productType' in data) || data.productType in ['PHYSICAL', 'DIGITAL'])
+        && (!('productType' in data) || data.productType in ['PHYSICAL', 'DIGITAL', 'SERVICE'])
         && isOptionalString(data, 'digitalFormat', 80)
         && isOptionalString(data, 'digitalAccessInfo', 600)
         && data.price is number && data.price > 0 && data.price <= 50000000

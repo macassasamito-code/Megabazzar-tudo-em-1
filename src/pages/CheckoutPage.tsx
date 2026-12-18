@@ -564,38 +564,41 @@ export const CheckoutPage: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="checkout-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Nome Completo *
                 </label>
                 <input
+                  id="checkout-name"
                   type="text"
                   required
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-orange-500"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-orange-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="checkout-phone" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Telefone / WhatsApp *
                 </label>
                 <input
+                  id="checkout-phone"
                   type="tel"
                   required
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   placeholder="Ex.: 84 123 4567"
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-orange-500"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-orange-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="checkout-province" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Província *
                 </label>
                 <select
+                  id="checkout-province"
                   value={province}
                   onChange={(e) => setProvince(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-orange-500"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-orange-500"
                 >
                   {MOZAMBIQUE_PROVINCES.map((p) => (
                     <option key={p} value={p}>
@@ -605,60 +608,65 @@ export const CheckoutPage: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="checkout-city" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Cidade / Distrito *
                 </label>
                 <input
+                  id="checkout-city"
                   type="text"
                   required
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-orange-500"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-orange-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="checkout-neighborhood" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Bairro *
                 </label>
                 <input
+                  id="checkout-neighborhood"
                   type="text"
                   required
                   value={neighborhood}
                   onChange={(e) => setNeighborhood(e.target.value)}
                   placeholder="Ex.: Polana Cimento, Alto Maé, Manga"
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-orange-500"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-orange-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="checkout-ref-point" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Rua / Ponto de Referência *
                 </label>
                 <input
+                  id="checkout-ref-point"
                   type="text"
                   required
                   value={referencePoint}
                   onChange={(e) => setReferencePoint(e.target.value)}
                   placeholder="Ex.: Próximo à paragem / mercado"
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-orange-500"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-orange-500"
                 />
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor="checkout-instructions" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Instruções de Entrega (opcional)
               </label>
               <input
+                id="checkout-instructions"
                 type="text"
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
                 placeholder="Ex.: Ligar 15 minutos antes de chegar"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-orange-500"
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:border-orange-500"
               />
             </div>
 
             {firebaseUser && (
-              <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer pt-1">
+              <label htmlFor="checkout-save-address" className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer pt-1">
                 <input
+                  id="checkout-save-address"
                   type="checkbox"
                   checked={saveAddressForNextTime}
                   onChange={(e) => setSaveAddressForNextTime(e.target.checked)}
@@ -803,7 +811,7 @@ export const CheckoutPage: React.FC = () => {
                                 : getSafeMerchantPhone(store?.whatsapp, platformSettings);
                               return (
                                 <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                                  O comerciante ainda não cadastrou número {st.paymentMethod} separado.
+                                  O comerciante ainda não registou número {st.paymentMethod} separado.
                                   Confirme via WhatsApp{safeFallbackWhatsapp ? ` (${safeFallbackWhatsapp})` : ''} ou escolha Pagamento na Entrega.
                                 </p>
                               );
@@ -854,6 +862,7 @@ export const CheckoutPage: React.FC = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <input
                           type="text"
+                          aria-label={`Referência da transacção para ${group.storeName}`}
                           value={st.paymentReference}
                           onChange={(e) => updateStoreField({ paymentReference: e.target.value })}
                           placeholder="Referência da transacção (opcional)"
@@ -861,6 +870,7 @@ export const CheckoutPage: React.FC = () => {
                         />
                         <input
                           type="text"
+                          aria-label={`Mensagem de confirmação para ${group.storeName}`}
                           value={st.paymentConfirmationMessage}
                           onChange={(e) =>
                             updateStoreField({ paymentConfirmationMessage: e.target.value })
@@ -938,11 +948,11 @@ export const CheckoutPage: React.FC = () => {
                   {totalDeliveryFee > 0 ? formatMZN(totalDeliveryFee) : 'Gratuito'}
                 </span>
               </div>
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
                 <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
                   Total Geral
-                </span>
-                <span className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 tabular-nums">
+                </span>{' '}
+                <span className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 tabular-nums shrink-0">
                   {formatMZN(grandTotal)}
                 </span>
               </div>
@@ -961,11 +971,7 @@ export const CheckoutPage: React.FC = () => {
               disabled={submitting || (!firebaseUser && !hasOnlyDemoGroups)}
               className="w-full py-3.5 px-5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-sm font-semibold transition-colors min-h-[48px]"
             >
-              {submitting
-                ? 'A registar encomenda(s)...'
-                : hasOnlyDemoGroups
-                  ? `Simular Encomenda Demo · ${formatMZN(grandTotal)}`
-                  : `Confirmar ${groupedByStore.length} Pedido(s) · ${formatMZN(grandTotal)}`}
+              {submitting ? 'A registar encomenda(s)...' : 'Confirmar Encomenda'}
             </button>
           </div>
         </aside>

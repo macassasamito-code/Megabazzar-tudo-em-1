@@ -171,15 +171,15 @@ export const StorefrontPage: React.FC = () => {
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!store || !comment.trim()) return;
+    if (!store || !comment.trim() || !firebaseUser) return;
 
     if (isDemo) {
       setReviews((prev) => [
         {
           id: `demo-rev-${Date.now()}`,
           storeId: store.slug,
-          customerId: firebaseUser?.uid || 'visitante',
-          customerName: profile?.fullName || firebaseUser?.displayName || 'Visitante (Simulação)',
+          customerId: firebaseUser.uid,
+          customerName: profile?.fullName || firebaseUser.displayName || 'Cliente (Simulação)',
           rating,
           comment: comment.trim().slice(0, 800),
         },
@@ -189,7 +189,6 @@ export const StorefrontPage: React.FC = () => {
       return;
     }
 
-    if (!firebaseUser) return;
     setSubmittingReview(true);
     const id = `rev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     try {
@@ -270,7 +269,7 @@ export const StorefrontPage: React.FC = () => {
                 isInclucomerceDemo
                   ? '/painel-demo'
                   : merchantStore
-                    ? '/comerciante'
+                    ? '/painel'
                     : '/abrir-loja?tipo=servicos'
               }
               className="inline-flex items-center gap-1.5 font-semibold text-white underline underline-offset-2 whitespace-nowrap shrink-0"
@@ -300,7 +299,7 @@ export const StorefrontPage: React.FC = () => {
                 visível ao público.
               </span>
             </div>
-            <Link to="/comerciante?tab=assinatura" className="underline font-semibold shrink-0">
+            <Link to="/painel/assinatura" className="underline font-semibold shrink-0">
               Gerir Assinatura
             </Link>
           </div>
@@ -417,7 +416,11 @@ export const StorefrontPage: React.FC = () => {
             {sanitizePublicStoreDescription(store, categoryName)}
           </p>
 
-          <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5 border-t border-slate-100 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-300">
+          <div
+            className={`mt-6 grid grid-cols-1 ${
+              store.storeType === 'SERVICES' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+            } gap-4 pt-5 border-t border-slate-100 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-300`}
+          >
             <div className="flex items-start gap-2.5">
               <MapPin className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
               <div>
@@ -436,21 +439,23 @@ export const StorefrontPage: React.FC = () => {
                 <p>{store.openingHours || 'Consulte a loja via WhatsApp'}</p>
               </div>
             </div>
-            <div className="flex items-start gap-2.5">
-              <Truck className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold text-slate-900 dark:text-white">
-                  Entrega e Levantamento
-                </p>
-                <p>
-                  {store.localDeliveryEnabled
-                    ? `Entrega local (${formatMZN(store.deliveryFee || 0)}) · ${
-                        store.estimatedDeliveryTime || 'A combinar'
-                      }`
-                    : 'Apenas levantamento na loja'}
-                </p>
+            {store.storeType !== 'SERVICES' && (
+              <div className="flex items-start gap-2.5">
+                <Truck className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-slate-900 dark:text-white">
+                    Entrega e Levantamento
+                  </p>
+                  <p>
+                    {store.localDeliveryEnabled
+                      ? `Entrega local (${formatMZN(store.deliveryFee || 0)}) · ${
+                          store.estimatedDeliveryTime || 'A combinar'
+                        }`
+                      : 'Apenas levantamento na loja'}
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </section>
@@ -649,7 +654,7 @@ export const StorefrontPage: React.FC = () => {
             Avaliações de Clientes ({reviews.length})
           </h2>
 
-          {(firebaseUser || isDemo) && (
+          {firebaseUser ? (
             <form
               onSubmit={handleSubmitReview}
               className="mt-5 pb-6 border-b border-slate-200 dark:border-slate-800 space-y-3 max-w-xl"
@@ -663,8 +668,8 @@ export const StorefrontPage: React.FC = () => {
                     key={star}
                     type="button"
                     onClick={() => setRating(star)}
-                    className="p-1"
-                    aria-label={`${star} estrelas`}
+                    className="p-1 min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
+                    aria-label={star === 1 ? '1 estrela' : `${star} estrelas`}
                   >
                     <Star
                       className={`w-5 h-5 ${
@@ -676,13 +681,17 @@ export const StorefrontPage: React.FC = () => {
                   </button>
                 ))}
               </div>
+              <label htmlFor="storefront-review-comment" className="sr-only">
+                Escreve a tua avaliação
+              </label>
               <textarea
+                id="storefront-review-comment"
                 rows={3}
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 placeholder={
-                  isDemo
-                    ? 'Experimenta escrever uma avaliação de teste para a Inclucomerce...'
+                  store.storeType === 'SERVICES'
+                    ? 'Partilha a tua experiência com este prestador...'
                     : 'Partilha a tua experiência com esta loja...'
                 }
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 p-3 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
@@ -691,11 +700,23 @@ export const StorefrontPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={submittingReview}
-                className="px-5 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold disabled:opacity-50"
+                className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold disabled:opacity-50"
               >
                 {submittingReview ? 'A publicar...' : 'Publicar Avaliação'}
               </button>
             </form>
+          ) : (
+            <div className="mt-5 pb-6 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Inicia sessão para publicar uma avaliação.
+              </p>
+              <Link
+                to={`/entrar?redirect=${encodeURIComponent(`/loja/${store.slug}`)}`}
+                className="inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold whitespace-nowrap shrink-0"
+              >
+                Entrar para avaliar
+              </Link>
+            </div>
           )}
 
           <div className="mt-6 space-y-4">

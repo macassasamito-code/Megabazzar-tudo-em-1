@@ -254,7 +254,7 @@ export const LaunchPresentationPage: React.FC = () => {
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link
-              to={merchantStore ? '/comerciante' : '/abrir-loja'}
+              to={merchantStore ? '/painel' : '/abrir-loja'}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#0B1F3A] hover:bg-[#112C52] text-white text-sm font-bold transition-colors"
             >
               {merchantStore?.status === 'PENDING_APPROVAL'

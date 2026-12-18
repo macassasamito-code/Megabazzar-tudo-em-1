@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import {
   ArrowRight,
@@ -66,11 +66,42 @@ export const HomePage: React.FC = () => {
   const [promotions, setPromotions] = useState<PromotionBanner[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [selectedProvince, setSelectedProvince] = useState<string>('all');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('q') || '');
+  const [selectedCategory, setSelectedCategory] = useState<string>(() => searchParams.get('cat') || 'all');
+  const [selectedProvince, setSelectedProvince] = useState<string>(() => searchParams.get('prov') || 'all');
   const [quickLine, setQuickLine] = useState<QuickLineFilter>('all');
   const [sortBy, setSortBy] = useState<CatalogSort>('featured');
+
+  const syncFilterParams = useCallback(
+    (next: { q?: string; cat?: string; prov?: string }) => {
+      const updated = new URLSearchParams(searchParams);
+      if (next.q !== undefined) {
+        if (next.q.trim()) updated.set('q', next.q.trim());
+        else updated.delete('q');
+      }
+      if (next.cat !== undefined) {
+        if (next.cat && next.cat !== 'all') updated.set('cat', next.cat);
+        else updated.delete('cat');
+      }
+      if (next.prov !== undefined) {
+        if (next.prov && next.prov !== 'all') updated.set('prov', next.prov);
+        else updated.delete('prov');
+      }
+      setSearchParams(updated, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
+
+  useEffect(() => {
+    const qParam = searchParams.get('q') || '';
+    const catParam = searchParams.get('cat') || 'all';
+    const provParam = searchParams.get('prov') || 'all';
+    if (qParam !== searchTerm) setSearchTerm(qParam);
+    if (catParam !== selectedCategory) setSelectedCategory(catParam);
+    if (provParam !== selectedProvince) setSelectedProvince(provParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   useEffect(() => {
     let active = true;
@@ -158,26 +189,28 @@ export const HomePage: React.FC = () => {
       if (selectedProvince !== 'all' && p.province !== selectedProvince) return false;
       if (quickLine !== 'all') {
         const sub = 'subcategory' in p ? (p as { subcategory?: string }).subcategory : undefined;
-        const text = `${p.name} ${p.description}`.toLowerCase();
         const isDigital = p.productType === 'DIGITAL' || p.categoryId === 'ebooks-cursos';
+        const isService = p.productType === 'SERVICE';
         if (quickLine === 'digital' && !isDigital) return false;
-        if (quickLine === 'physical' && isDigital) return false;
-        if (quickLine === 'auriculares' && sub !== 'auriculares' && !text.includes('auricular')) {
+        if (quickLine === 'physical' && (isDigital || isService)) return false;
+        if (
+          quickLine === 'auriculares' &&
+          p.categoryId !== 'auriculares' &&
+          sub !== 'auriculares'
+        ) {
           return false;
         }
         if (
           quickLine === 'smartphones' &&
-          sub !== 'smartphones' &&
-          !text.includes('smartphone') &&
-          !text.includes('telemóvel')
+          p.categoryId !== 'smartphones' &&
+          sub !== 'smartphones'
         ) {
           return false;
         }
         if (
           quickLine === 'computadores' &&
-          sub !== 'computadores' &&
-          !text.includes('computador') &&
-          !text.includes('portátil')
+          p.categoryId !== 'computadores' &&
+          sub !== 'computadores'
         ) {
           return false;
         }
@@ -230,6 +263,7 @@ export const HomePage: React.FC = () => {
     setSelectedProvince('all');
     setQuickLine('all');
     setSortBy('featured');
+    setSearchParams({}, { replace: true });
   };
 
   const quarterlySavings = platformSettings.monthlyPrice * 3 - platformSettings.quarterlyPrice;
@@ -283,17 +317,25 @@ export const HomePage: React.FC = () => {
                 <Search className="w-5 h-5 text-slate-400 shrink-0" />
                 <input
                   type="text"
+                  aria-label="Procurar produtos ou lojas"
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSearchTerm(val);
+                    syncFilterParams({ q: val });
+                  }}
                   placeholder="Procurar produtos, e-books, cursos ou lojas..."
-                  className="w-full py-2.5 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
+                  className="w-full py-2.5 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none min-h-[44px]"
                 />
                 {searchTerm && (
                   <button
                     type="button"
-                    onClick={() => setSearchTerm('')}
+                    onClick={() => {
+                      setSearchTerm('');
+                      syncFilterParams({ q: '' });
+                    }}
                     aria-label="Limpar pesquisa"
-                    className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1"
+                    className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -303,9 +345,13 @@ export const HomePage: React.FC = () => {
                 <MapPin className="w-4 h-4 text-slate-400 ml-2 shrink-0" />
                 <select
                   value={selectedProvince}
-                  onChange={(e) => setSelectedProvince(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedProvince(val);
+                    syncFilterParams({ prov: val });
+                  }}
                   aria-label="Filtrar por província"
-                  className="bg-transparent py-2.5 pl-1.5 pr-6 text-sm text-slate-700 dark:text-slate-200 dark:[&>option]:bg-slate-900 focus:outline-none w-full sm:w-auto"
+                  className="bg-transparent py-2.5 pl-1.5 pr-6 text-sm text-slate-700 dark:text-slate-200 dark:[&>option]:bg-slate-900 focus:outline-none w-full sm:w-auto min-h-[44px]"
                 >
                   <option value="all">Todo Moçambique</option>
                   {MOZAMBIQUE_PROVINCES.map((prov) => (
@@ -345,11 +391,13 @@ export const HomePage: React.FC = () => {
                     key={item.id}
                     type="button"
                     onClick={() => {
-                      setQuickLine(active ? 'all' : item.id);
+                      const nextQuick = active ? 'all' : item.id;
+                      setQuickLine(nextQuick);
                       setSelectedCategory('all');
+                      syncFilterParams({ cat: 'all' });
                       document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' });
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                       active
                         ? 'bg-orange-500 text-white'
                         : 'bg-white/10 hover:bg-white/15 text-slate-200'
@@ -435,9 +483,9 @@ export const HomePage: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-nowrap md:flex-wrap items-center gap-2.5 overflow-x-auto pb-1 -mx-1 px-1 max-w-full">
               {/* Segmented Offer Filter */}
-              <div className="inline-flex items-center gap-1 p-1 bg-slate-200/75 dark:bg-slate-800 rounded-xl overflow-x-auto max-w-full">
+              <div className="inline-flex flex-nowrap items-center gap-1 p-1 bg-slate-200/75 dark:bg-slate-800 rounded-xl shrink-0">
                 {(
                   [
                     { id: 'all', label: 'Todos' },
@@ -451,8 +499,12 @@ export const HomePage: React.FC = () => {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setQuickLine(item.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    onClick={() => {
+                      setQuickLine(item.id);
+                      setSelectedCategory('all');
+                      syncFilterParams({ cat: 'all' });
+                    }}
+                    className={`px-3 py-2 min-h-[44px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                       quickLine === item.id
                         ? 'bg-white dark:bg-slate-700 text-[#0B1F3A] dark:text-white shadow-sm'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -465,9 +517,14 @@ export const HomePage: React.FC = () => {
 
               <select
                 value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedCategory(val);
+                  setQuickLine('all');
+                  syncFilterParams({ cat: val });
+                }}
                 aria-label="Filtrar por categoria"
-                className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 min-h-[38px]"
+                className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 min-h-[44px] shrink-0"
               >
                 <option value="all">Todas as Categorias</option>
                 {categories.map((cat) => (
@@ -481,7 +538,7 @@ export const HomePage: React.FC = () => {
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as CatalogSort)}
                 aria-label="Ordenar produtos"
-                className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 min-h-[38px]"
+                className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 min-h-[44px] shrink-0"
               >
                 <option value="featured">Ordenar: Destaque</option>
                 <option value="popular">Mais Vendidos</option>
@@ -493,7 +550,7 @@ export const HomePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={clearAllFilters}
-                  className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:text-orange-700 px-2 py-1 whitespace-nowrap"
+                  className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:text-orange-700 px-3 min-h-[44px] whitespace-nowrap shrink-0"
                 >
                   Limpar filtros
                 </button>
@@ -633,8 +690,8 @@ export const HomePage: React.FC = () => {
               </Link>
               {merchantStore ? (
                 <Link
-                  to="/comerciante"
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-orange-500 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 text-xs sm:text-sm font-semibold whitespace-nowrap"
+                  to="/painel"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl border border-orange-500 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 text-xs sm:text-sm font-semibold whitespace-nowrap"
                 >
                   {isPendingStore ? 'Pedido Pendente de Aprovação' : 'Gerir Meu Painel'}
                 </Link>
@@ -757,14 +814,14 @@ export const HomePage: React.FC = () => {
                 </p>
               </div>
               <Link
-                to={merchantStore ? '/comerciante' : '/abrir-loja?tipo=servicos'}
-                className="mt-5 w-full py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-semibold text-center transition-colors"
+                to={merchantStore ? '/painel' : '/abrir-loja?tipo=servicos'}
+                className="mt-5 w-full min-h-[44px] inline-flex items-center justify-center py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-semibold text-center transition-colors"
               >
                 {isPendingStore
                   ? 'Ver Estado do Pedido Pendente'
                   : merchantStore
                     ? 'Ir para o Meu Painel'
-                    : 'Cadastrar Prestador de Serviço'}
+                    : 'Registar Prestador de Serviço'}
               </Link>
             </div>
           </div>
@@ -860,13 +917,9 @@ export const HomePage: React.FC = () => {
                         Abrir Vitrine →
                       </Link>
                       {demo ? (
-                        <Link
-                          to="/painel-demo"
-                          className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:text-orange-700 inline-flex items-center gap-1"
-                        >
-                          <LayoutDashboard className="w-3.5 h-3.5" />
-                          Painel Exemplo
-                        </Link>
+                        <span className="text-xs font-medium text-orange-600 dark:text-orange-400">
+                          Loja Demonstração
+                        </span>
                       ) : (
                         <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                           Vitrine Activa
@@ -901,20 +954,14 @@ export const HomePage: React.FC = () => {
               </div>
               <div className="mt-6 flex flex-col gap-2.5">
                 <Link
-                  to={merchantStore ? '/comerciante' : '/abrir-loja'}
-                  className="w-full py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold text-center transition-colors"
+                  to={merchantStore ? '/painel' : '/abrir-loja'}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold text-center transition-colors"
                 >
                   {isPendingStore
                     ? 'Acompanhar Pedido Pendente'
                     : merchantStore
                       ? 'Ir para o Painel da Minha Loja'
                       : 'Abrir Minha Loja Agora'}
-                </Link>
-                <Link
-                  to="/painel-demo"
-                  className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold text-center transition-colors"
-                >
-                  Painel Exemplo
                 </Link>
               </div>
             </div>
@@ -1010,8 +1057,8 @@ export const HomePage: React.FC = () => {
                 </p>
               </div>
               <Link
-                to={merchantStore ? '/comerciante' : '/abrir-loja'}
-                className="mt-6 w-full py-3 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold text-center transition-colors"
+                to={merchantStore ? '/painel' : '/abrir-loja'}
+                className="mt-6 w-full min-h-[44px] inline-flex items-center justify-center py-3 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold text-center transition-colors"
               >
                 {isPendingStore
                   ? 'Ver Estado do Pedido Pendente'

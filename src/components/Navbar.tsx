@@ -62,7 +62,7 @@ export const Navbar: React.FC = () => {
         </Link>
 
         {/* Zone 2: Concise Single-Line Navigation Links */}
-        <nav className="hidden lg:flex items-center gap-5 xl:gap-7 text-sm font-medium text-slate-200">
+        <nav className="hidden md:flex items-center gap-4 lg:gap-6 xl:gap-7 text-sm font-medium text-slate-200">
           <Link
             to="/"
             className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
@@ -121,9 +121,9 @@ export const Navbar: React.FC = () => {
           )}
           {!isAdmin && (isMerchant || Boolean(merchantStore)) && (
             <Link
-              to="/comerciante"
+              to="/painel"
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-                location.pathname.startsWith('/comerciante')
+                location.pathname.startsWith('/painel')
                   ? 'border-orange-500 text-orange-300'
                   : 'border-transparent text-orange-300 hover:text-white'
               }`}
@@ -135,7 +135,7 @@ export const Navbar: React.FC = () => {
 
         {/* Zone 3: Desktop actions + clean 44px mobile header controls */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          <div className="hidden lg:inline-flex">
+          <div className="hidden md:inline-flex">
             <PWAInstallButton
               variant="navbar"
               label="Baixar App"
@@ -148,7 +148,7 @@ export const Navbar: React.FC = () => {
             aria-label={isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
             title={isDark ? 'Modo claro' : 'Modo escuro (leitura à noite)'}
             aria-pressed={isDark}
-            className="hidden lg:inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] xl:px-2.5 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 text-slate-100 transition-colors shrink-0"
+            className="hidden md:inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] xl:px-2.5 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 text-slate-100 transition-colors shrink-0"
           >
             {isDark ? (
               <Sun className="w-4 h-4 text-amber-300 shrink-0" />
@@ -250,14 +250,14 @@ export const Navbar: React.FC = () => {
           )}
 
           {firebaseUser ? (
-            <div className="relative hidden lg:block">
+            <div className="relative hidden md:block">
               <button
                 type="button"
                 onClick={() => {
                   setAccountOpen((v) => !v);
                   setNotifOpen(false);
                 }}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-sm font-medium text-white transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[44px] rounded-lg bg-white/10 hover:bg-white/15 text-sm font-medium text-white transition-colors whitespace-nowrap shrink-0"
               >
                 <User className="w-4 h-4" />
                 <span className="max-w-[120px] truncate">
@@ -285,7 +285,7 @@ export const Navbar: React.FC = () => {
                     Conta de Cliente
                   </Link>
                   <Link
-                    to={merchantStore || isMerchant ? '/comerciante' : '/abrir-loja'}
+                    to={merchantStore || isMerchant ? '/painel' : '/abrir-loja'}
                     onClick={() => setAccountOpen(false)}
                     className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
@@ -322,9 +322,9 @@ export const Navbar: React.FC = () => {
           ) : (
             <Link
               to="/entrar"
-              className="hidden lg:inline-flex items-center justify-center px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
+              className="hidden md:inline-flex items-center justify-center px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[44px]"
             >
-              Criar Conta / Entrar
+              Entrar
             </Link>
           )}
 
@@ -332,7 +332,8 @@ export const Navbar: React.FC = () => {
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
             aria-label="Menu"
-            className="lg:hidden inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-slate-100 hover:bg-white/10"
+            aria-expanded={mobileOpen}
+            className="md:hidden inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-slate-100 hover:bg-white/10"
           >
             {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>
@@ -341,7 +342,7 @@ export const Navbar: React.FC = () => {
 
       {/* Mobile Navigation Drawer */}
       {mobileOpen && (
-        <div className="lg:hidden bg-[#0F294D] dark:bg-[#0B172A] border-t border-white/10 px-4 py-4 space-y-2">
+        <div className="md:hidden bg-[#0F294D] dark:bg-[#0B172A] border-t border-white/10 px-4 py-4 space-y-2">
           {!firebaseUser && (
             <Link
               to="/entrar"
@@ -424,7 +425,7 @@ export const Navbar: React.FC = () => {
                 </Link>
                 {(isMerchant || Boolean(merchantStore)) && (
                   <Link
-                    to="/comerciante"
+                    to="/painel"
                     onClick={() => setMobileOpen(false)}
                     className="block px-3 py-3 rounded-lg text-sm font-semibold text-orange-300 hover:bg-white/10"
                   >

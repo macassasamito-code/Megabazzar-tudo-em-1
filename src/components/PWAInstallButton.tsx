@@ -79,8 +79,8 @@ const InstallGuideModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fechar"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Fechar janela"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="w-5 h-5" />
           </button>
@@ -130,7 +130,7 @@ const InstallGuideModal: React.FC<{
               <button
                 type="button"
                 onClick={() => void handleCopy()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#152e52] dark:hover:bg-orange-600 text-white text-xs font-semibold shrink-0 min-h-[36px]"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#152e52] dark:hover:bg-orange-600 text-white text-xs font-semibold shrink-0 min-h-[44px]"
               >
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied ? 'Copiado' : 'Copiar'}
@@ -202,14 +202,6 @@ const InstallGuideModal: React.FC<{
             lojas, produtos, serviços e ao teu painel.
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={onClose}
-          className="mt-5 w-full py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold transition-colors min-h-[44px]"
-        >
-          Fechar
-        </button>
       </div>
     </div>
   );
@@ -226,12 +218,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
   const variantClasses: Record<InstallButtonVariant, string> = {
     navbar:
-      'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[40px] shadow-sm',
+      'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[44px] shadow-sm',
     prominent:
-      'inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 min-h-[40px] shadow-sm',
-    dark: 'inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors whitespace-nowrap',
+      'inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 min-h-[44px] shadow-sm',
+    dark: 'inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors whitespace-nowrap min-h-[44px]',
     light:
-      'inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors whitespace-nowrap',
+      'inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors whitespace-nowrap min-h-[44px]',
   };
 
   return (
@@ -314,8 +306,8 @@ export const PWAInstallTopBar: React.FC = () => {
           <button
             type="button"
             onClick={handleDismiss}
-            aria-label="Fechar barra de download"
-            className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+            aria-label="Dispensar barra de download"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
