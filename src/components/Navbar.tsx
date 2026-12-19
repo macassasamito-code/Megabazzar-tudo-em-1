@@ -23,7 +23,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 export const LOGO_URL = '/assets/aistudio/Megabazzar_logo_png_d4a91626.png';
 
 export const Navbar: React.FC = () => {
-  const { firebaseUser, profile, merchantStore, isAdmin, isMerchant, notifications, unreadCount, logout } = useAuth();
+  const { firebaseUser, profile, merchantStore, isAdmin, isMerchant, notifications, unreadCount, logout, loading: authLoading } = useAuth();
   const { totalItems, setDrawerOpen } = useCart();
   const { isDark, toggleTheme } = useTheme();
   const location = useLocation();
@@ -320,6 +320,11 @@ export const Navbar: React.FC = () => {
                 </div>
               )}
             </div>
+          ) : authLoading ? (
+            <div
+              aria-hidden="true"
+              className="hidden md:block w-[76px] h-[44px] rounded-lg bg-white/10 animate-pulse shrink-0"
+            />
           ) : (
             <Link
               to="/entrar"
@@ -344,7 +349,7 @@ export const Navbar: React.FC = () => {
       {/* Mobile Navigation Drawer */}
       {mobileOpen && (
         <div className="md:hidden bg-[#0F294D] dark:bg-[#0B172A] border-t border-white/10 px-4 py-4 space-y-2">
-          {!firebaseUser && (
+          {!authLoading && !firebaseUser && (
             <Link
               to="/entrar"
               onClick={() => setMobileOpen(false)}

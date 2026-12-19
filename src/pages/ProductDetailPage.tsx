@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { doc, getDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, Timestamp, where } from 'firebase/firestore';
 import {
   ArrowLeft,
   BookOpen,
@@ -15,6 +15,7 @@ import {
   Package,
   ShieldCheck,
   ShoppingCart,
+  Star,
   Store as StoreIcon,
   X,
   ZoomIn,
@@ -27,16 +28,19 @@ import {
   fetchMoreProductsFromStore,
   fetchPublicProductBySlugOrId,
 } from '../services/firestoreService';
-import { DEFAULT_CATEGORIES, type Product, type Store } from '../types/megabazzar';
+import { DEFAULT_CATEGORIES, type Product, type Review, type Store } from '../types/megabazzar';
 import {
   getDemoProductByIdOrSlug,
   INCLUCOMERCE_PRODUCTS,
+  INCLUCOMERCE_REVIEWS,
   INCLUCOMERCE_STORE,
   type DemoProduct,
 } from '../data/inclucomerceDemo';
 import {
   buildWhatsAppLink,
+  formatDateMZ,
   formatMZN,
+  getFriendlyErrorMessage,
   getProductSlugOrId,
   getSafeMerchantPhone,
   isSafeImageUrl,
@@ -59,6 +63,11 @@ export const ProductDetailPage: React.FC = () => {
   const [quantity, setQuantity] = useState(1);
   const [loading, setLoading] = useState(true);
   const [justAdded, setJustAdded] = useState(false);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
   const isDemo = Boolean(getDemoProductByIdOrSlug(productId));
 
@@ -79,6 +88,7 @@ export const ProductDetailPage: React.FC = () => {
         setStore(INCLUCOMERCE_STORE);
         setSelectedVariation(demoProd.variations?.[0] || '');
         setMoreFromStore(INCLUCOMERCE_PRODUCTS.filter((p) => p.id !== demoProd.id).slice(0, 4));
+        setReviews(INCLUCOMERCE_REVIEWS);
         setLoading(false);
         return;
       }
@@ -96,15 +106,26 @@ export const ProductDetailPage: React.FC = () => {
         setProduct(p);
         setSelectedVariation(p.variations?.[0] || '');
 
-        const [storeSnap, moreProducts] = await Promise.all([
+        const [storeSnap, moreProducts, revsSnap] = await Promise.all([
           getDoc(doc(db, 'stores', p.storeId)),
           fetchMoreProductsFromStore(p.storeId, p.id, 4),
+          getDocs(query(collection(db, 'reviews'), where('storeId', '==', p.storeId))).catch(() => null),
         ]);
         if (!active) return;
         if (storeSnap.exists()) {
           setStore({ id: storeSnap.id, ...(storeSnap.data() as Omit<Store, 'id'>) });
         }
         setMoreFromStore(moreProducts);
+        if (revsSnap) {
+          const allStoreRevs = revsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Review, 'id'>),
+          }));
+          const matching = allStoreRevs.filter((r) => !r.productId || r.productId === p.id);
+          setReviews(matching);
+        } else {
+          setReviews([]);
+        }
       } catch (err) {
         console.warn('Product load error:', err);
       } finally {
@@ -511,6 +532,197 @@ export const ProductDetailPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Reviews Section */}
+      {(() => {
+        const avgRating =
+          reviews.length > 0
+            ? (reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviews.length).toFixed(1)
+            : null;
+        const handleSubmitProductReview = async (e: React.FormEvent) => {
+          e.preventDefault();
+          if (!reviewComment.trim() || !firebaseUser) return;
+          setReviewError(null);
+
+          if (isDemo) {
+            setReviews((prev) => [
+              {
+                id: `demo-prod-rev-${Date.now()}`,
+                storeId: product.storeId,
+                productId: product.id,
+                customerId: firebaseUser.uid,
+                customerName: profile?.fullName || firebaseUser.displayName || 'Cliente (Simulação)',
+                rating: reviewRating,
+                comment: reviewComment.trim().slice(0, 800),
+              },
+              ...prev,
+            ]);
+            setReviewComment('');
+            return;
+          }
+
+          setSubmittingReview(true);
+          const id = `rev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          try {
+            const payload = {
+              storeId: product.storeId,
+              productId: product.id,
+              customerId: firebaseUser.uid,
+              customerName: (profile?.fullName || firebaseUser.displayName || 'Cliente').slice(0, 120),
+              rating: reviewRating,
+              comment: reviewComment.trim().slice(0, 800),
+              createdAt: serverTimestamp(),
+            };
+            await setDoc(doc(db, 'reviews', id), payload);
+            setReviews((prev) => [
+              {
+                id,
+                storeId: product.storeId,
+                productId: product.id,
+                customerId: firebaseUser.uid,
+                customerName: payload.customerName,
+                rating: reviewRating,
+                comment: payload.comment,
+                createdAt: Timestamp.now(),
+              },
+              ...prev,
+            ]);
+            setReviewComment('');
+          } catch (err) {
+            console.error('Erro ao publicar avaliação:', err);
+            setReviewError(
+              getFriendlyErrorMessage(err, 'Não foi possível publicar a avaliação. Tenta novamente.')
+            );
+          } finally {
+            setSubmittingReview(false);
+          }
+        };
+
+        return (
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                  Avaliações ({reviews.length})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {reviews.length === 0
+                    ? 'Ainda sem avaliações registadas.'
+                    : `${reviews.length} ${reviews.length === 1 ? 'avaliação' : 'avaliações'} · Média: ${avgRating} / 5`}
+                </p>
+              </div>
+              {avgRating && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-900/60">
+                  <Star className="w-4 h-4 fill-orange-500 text-orange-500" />
+                  <span className="text-sm font-bold text-orange-700 dark:text-orange-300 tabular-nums">
+                    {avgRating}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {firebaseUser ? (
+              <form
+                onSubmit={handleSubmitProductReview}
+                className="mt-5 pb-6 border-b border-slate-200 dark:border-slate-800 space-y-3"
+              >
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setReviewRating(star)}
+                      aria-label={`Avaliar com ${star} ${star === 1 ? 'estrela' : 'estrelas'}`}
+                      className="p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
+                    >
+                      <Star
+                        className={`w-5 h-5 ${
+                          star <= reviewRating
+                            ? 'fill-orange-500 text-orange-500'
+                            : 'text-slate-300 dark:text-slate-600'
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+                {reviewError && (
+                  <p className="text-xs text-red-600 dark:text-red-400">{reviewError}</p>
+                )}
+                <label htmlFor="product-review-comment" className="sr-only">
+                  Escreve a tua avaliação
+                </label>
+                <textarea
+                  id="product-review-comment"
+                  rows={3}
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  placeholder="Partilha a tua experiência com este produto ou loja..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 p-3 text-sm focus:outline-none focus:border-[#0B1F3A] dark:focus:border-orange-500"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={submittingReview}
+                  className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {submittingReview ? 'A publicar...' : 'Publicar Avaliação'}
+                </button>
+              </form>
+            ) : (
+              <div className="mt-5 pb-6 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-sm text-slate-600 dark:text-slate-300">
+                  Inicia sessão para publicar uma avaliação.
+                </p>
+                <Link
+                  to={`/entrar?redirect=${encodeURIComponent(`/produto/${productId}`)}`}
+                  className="inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold whitespace-nowrap shrink-0"
+                >
+                  Entrar para avaliar
+                </Link>
+              </div>
+            )}
+
+            <div className="mt-6 space-y-4">
+              {reviews.length === 0 ? (
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  Sê o primeiro a avaliar este produto.
+                </p>
+              ) : (
+                reviews.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="pb-4 border-b border-slate-100 dark:border-slate-800 last:border-0"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                        {rev.customerName}
+                      </p>
+                      <span className="text-xs text-slate-400 dark:text-slate-500 font-mono">
+                        {rev.createdAt ? formatDateMZ(rev.createdAt) : 'Exemplo'}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-0.5">
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <Star
+                          key={s}
+                          className={`w-3.5 h-3.5 ${
+                            s <= rev.rating
+                              ? 'fill-orange-500 text-orange-500'
+                              : 'text-slate-200 dark:text-slate-700'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                      {rev.comment}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Related products from same store */}
       {moreFromStore.length > 0 && (

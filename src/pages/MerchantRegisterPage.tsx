@@ -5,8 +5,11 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  FileText,
   ImagePlus,
   Layers,
   ShieldCheck,
@@ -19,6 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import {
   registerMerchantAndStore,
   saveMerchantRegistrationDraft,
+  submitSubscriptionPaymentProof,
 } from '../services/firestoreService';
 import {
   DEFAULT_CATEGORIES,
@@ -26,12 +30,15 @@ import {
   SERVICE_PROFESSIONS,
   STORE_STATUS_LABELS,
   SUBSCRIPTION_STATUS_LABELS,
+  type MobileMoneyMethod,
+  type Store,
   type StoreOfferType,
   type SubscriptionPlanType,
 } from '../types/megabazzar';
 import {
   compressImageFile,
   formatMZN,
+  getFriendlyErrorMessage,
   getSiteDisplayHost,
   isOfficialPlatformPhone,
   isSafeImageUrl,
@@ -126,6 +133,26 @@ export const MerchantRegisterPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const lastDraftFingerprintRef = useRef<string>('');
 
+  // Post-creation paid plan proof state
+  const [createdPaidStore, setCreatedPaidStore] = useState<{
+    slug: string;
+    name: string;
+    planType: SubscriptionPlanType;
+    amount: number;
+  } | null>(null);
+  const [proofMethod, setProofMethod] = useState<MobileMoneyMethod>('M-Pesa');
+  const [proofDestNumber, setProofDestNumber] = useState<string>(platformSettings.officialContact1);
+  const [proofTxRef, setProofTxRef] = useState('');
+  const [proofNote, setProofNote] = useState('');
+  const [proofDataUrl, setProofDataUrl] = useState('');
+  const [proofFileName, setProofFileName] = useState('');
+  const [proofIsPdf, setProofIsPdf] = useState(false);
+  const [proofDeclared, setProofDeclared] = useState(false);
+  const [proofBusy, setProofBusy] = useState(false);
+  const [proofError, setProofError] = useState<string | null>(null);
+  const [proofSuccessCode, setProofSuccessCode] = useState<string | null>(null);
+  const [copiedNum, setCopiedNum] = useState<string | null>(null);
+
   // Pre-fill profile info once loaded if user hasn't typed yet
   useEffect(() => {
     if (profile) {
@@ -208,6 +235,345 @@ export const MerchantRegisterPage: React.FC = () => {
 
   const previewSlug = slugifyStore(customSlug || businessName);
   const quarterlySavings = platformSettings.monthlyPrice * 3 - platformSettings.quarterlyPrice;
+
+  const handleCopyOfficial = async (num: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(num);
+      } else {
+        throw new Error('Clipboard unavailable');
+      }
+    } catch {
+      const el = document.createElement('textarea');
+      el.value = num;
+      el.setAttribute('readonly', '');
+      el.className = 'fixed -top-96 left-0 opacity-0';
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+    }
+    setCopiedNum(num);
+    setTimeout(() => setCopiedNum(null), 2000);
+  };
+
+  const handleProofFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProofError(null);
+    if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+      if (file.size > 320 * 1024) {
+        setProofError('O ficheiro PDF deve ter no máximo 320 KB. Comprime o PDF ou envia uma imagem/captura de ecrã.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        if (result.length > 445000) {
+          setProofError('O ficheiro PDF é demasiado grande. Envia uma imagem ou PDF mais pequeno.');
+          return;
+        }
+        setProofDataUrl(result);
+        setProofFileName(file.name);
+        setProofIsPdf(true);
+      };
+      reader.onerror = () => setProofError('Não foi possível ler o ficheiro PDF.');
+      reader.readAsDataURL(file);
+      return;
+    }
+    try {
+      const compressed = await compressImageFile(file, 960, 0.72, 420000);
+      setProofDataUrl(compressed);
+      setProofFileName(file.name);
+      setProofIsPdf(false);
+    } catch (err) {
+      setProofError(getFriendlyErrorMessage(err, 'Erro ao carregar o comprovativo.'));
+    }
+  };
+
+  const handleSubmitInitialProof = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createdPaidStore) return;
+    setProofError(null);
+    if (!proofTxRef.trim()) {
+      setProofError('Indica a referência da transacção.');
+      return;
+    }
+    if (!proofDataUrl) {
+      setProofError('Carrega o comprovativo em imagem ou PDF.');
+      return;
+    }
+    if (!proofDeclared) {
+      setProofError('Confirma a declaração de veracidade antes de enviar.');
+      return;
+    }
+
+    const composedMessage =
+      proofNote.trim().length >= 10
+        ? proofNote.trim()
+        : `Pagamento ${proofMethod} · Ref: ${proofTxRef.trim()} · Valor: ${formatMZN(createdPaidStore.amount)}`;
+
+    const targetStore: Store = merchantStore || {
+      id: createdPaidStore.slug,
+      slug: createdPaidStore.slug,
+      ownerId: firebaseUser?.uid || '',
+      name: createdPaidStore.name,
+      logoUrl,
+      bannerUrl,
+      description: description.trim(),
+      contactPhone: phone.trim(),
+      contactEmail: firebaseUser?.email || '',
+      whatsapp: whatsapp.trim() || phone.trim(),
+      province,
+      city: city.trim(),
+      location: location.trim(),
+      category,
+      openingHours: openingHours.trim(),
+      pickupEnabled,
+      localDeliveryEnabled,
+      deliveryFee: Number(deliveryFee || 0),
+      deliveryAreas: deliveryAreas.trim(),
+      estimatedDeliveryTime: estimatedDeliveryTime.trim(),
+      status: 'PENDING_APPROVAL',
+      subscriptionStatus: 'PENDING_PAYMENT',
+      featured: false,
+    };
+
+    setProofBusy(true);
+    try {
+      const res = await submitSubscriptionPaymentProof({
+        store: targetStore,
+        merchantName: fullName.trim() || profile?.fullName || firebaseUser?.displayName || createdPaidStore.name,
+        planType: createdPaidStore.planType,
+        settings: platformSettings,
+        amountPaid: createdPaidStore.amount,
+        paymentMethod: proofMethod,
+        destinationNumber: proofDestNumber,
+        transactionReference: proofTxRef.trim(),
+        confirmationMessage: composedMessage,
+        screenshotDataUrl: proofDataUrl,
+        confirmedDeclaration: proofDeclared,
+      });
+      setProofSuccessCode(res.submissionCode);
+      await refreshMerchantStore();
+    } catch (err) {
+      setProofError(getFriendlyErrorMessage(err, 'Não foi possível enviar o comprovativo. Tenta novamente.'));
+    } finally {
+      setProofBusy(false);
+    }
+  };
+
+  if (createdPaidStore) {
+    const planLabel = createdPaidStore.planType === 'QUARTERLY' ? 'Plano Trimestral' : 'Plano Mensal';
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-10 sm:py-14">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xs space-y-6">
+          <div className="text-center">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-xs font-bold text-amber-800 dark:text-amber-300">
+              <Clock className="w-3.5 h-3.5" />
+              Pendente de Aprovação
+            </span>
+            <h1 className="mt-3 font-display text-2xl font-bold text-slate-900 dark:text-white">
+              Loja "{createdPaidStore.name}" criada com sucesso
+            </h1>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+              Efectua o pagamento do {planLabel} ({formatMZN(createdPaidStore.amount)}) para um dos contactos oficiais abaixo e envia o comprovativo. A loja ficará <strong>Pendente de Aprovação</strong> até o administrador validar.
+            </p>
+          </div>
+
+          {/* Official numbers */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[platformSettings.officialContact1, platformSettings.officialContact2].map((num, idx) => (
+              <div
+                key={num}
+                className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2"
+              >
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    Contacto Oficial {idx + 1} (M-Pesa / e-Mola / mKesh)
+                  </p>
+                  <p className="font-mono text-base font-bold text-[#0B1F3A] dark:text-white mt-0.5 tabular-nums">
+                    {num}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyOfficial(num)}
+                  className="min-h-[44px] min-w-[44px] px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1"
+                >
+                  {copiedNum === num ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                  {copiedNum === num ? 'Copiado' : 'Copiar'}
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="p-4 rounded-xl bg-[#0B1F3A] text-white flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs text-orange-300 font-semibold">{planLabel}</p>
+              <p className="text-xs text-slate-300 mt-0.5">Estado actual: Pendente de Aprovação</p>
+            </div>
+            <p className="font-display text-2xl font-bold tabular-nums">
+              {formatMZN(createdPaidStore.amount)}
+            </p>
+          </div>
+
+          {proofSuccessCode ? (
+            <div className="p-5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-center space-y-3">
+              <CheckCircle2 className="w-9 h-9 text-emerald-600 dark:text-emerald-400 mx-auto" />
+              <p className="font-display text-lg font-bold text-emerald-900 dark:text-emerald-200">
+                Comprovativo enviado ({proofSuccessCode})
+              </p>
+              <p className="text-sm text-emerald-800 dark:text-emerald-300">
+                O teu pagamento está <strong>Pendente de Aprovação</strong>. Assim que o administrador validar, a tua loja ficará activa.
+              </p>
+              <Link
+                to="/painel/assinatura"
+                className="inline-flex items-center justify-center min-h-[44px] px-6 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold hover:opacity-95"
+              >
+                Ir para a Minha Assinatura
+              </Link>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmitInitialProof} className="space-y-4">
+              {proofError && (
+                <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{proofError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="paid-proof-method" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                    Método de pagamento
+                  </label>
+                  <select
+                    id="paid-proof-method"
+                    value={proofMethod}
+                    onChange={(e) => setProofMethod(e.target.value as MobileMoneyMethod)}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="M-Pesa">M-Pesa</option>
+                    <option value="e-Mola">e-Mola</option>
+                    <option value="mKesh">mKesh</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="paid-proof-dest" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                    Número de destino
+                  </label>
+                  <select
+                    id="paid-proof-dest"
+                    value={proofDestNumber}
+                    onChange={(e) => setProofDestNumber(e.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono"
+                  >
+                    <option value={platformSettings.officialContact1}>{platformSettings.officialContact1}</option>
+                    <option value={platformSettings.officialContact2}>{platformSettings.officialContact2}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="paid-proof-txref" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  Referência da transacção *
+                </label>
+                <input
+                  id="paid-proof-txref"
+                  type="text"
+                  value={proofTxRef}
+                  onChange={(e) => setProofTxRef(e.target.value)}
+                  placeholder="Ex.: MP260419.1234.A12345"
+                  required
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 font-mono"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="paid-proof-file" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  Comprovativo (imagem ou PDF) *
+                </label>
+                <input
+                  id="paid-proof-file"
+                  type="file"
+                  accept="image/*,application/pdf"
+                  onChange={handleProofFileChange}
+                  className="w-full text-xs text-slate-600 dark:text-slate-300 file:mr-3 file:min-h-[44px] file:px-4 file:rounded-lg file:border-0 file:bg-slate-100 dark:file:bg-slate-800 file:text-slate-800 dark:file:text-slate-100 file:font-semibold"
+                />
+                {proofDataUrl && (
+                  <div className="mt-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {proofIsPdf ? (
+                        <FileText className="w-5 h-5 text-orange-600 shrink-0" />
+                      ) : (
+                        <img src={proofDataUrl} alt="Pré-visualização do comprovativo" className="w-10 h-10 rounded object-cover shrink-0" />
+                      )}
+                      <span className="text-xs text-slate-700 dark:text-slate-200 truncate">
+                        {proofFileName || 'Comprovativo anexado'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProofDataUrl('');
+                        setProofFileName('');
+                        setProofIsPdf(false);
+                      }}
+                      className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-slate-500 hover:text-red-600"
+                      aria-label="Remover comprovativo"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="paid-proof-note" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  Mensagem SMS de confirmação (opcional)
+                </label>
+                <textarea
+                  id="paid-proof-note"
+                  rows={2}
+                  value={proofNote}
+                  onChange={(e) => setProofNote(e.target.value)}
+                  placeholder="Cola aqui a mensagem SMS recebida (opcional)"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <label className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={proofDeclared}
+                  onChange={(e) => setProofDeclared(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300"
+                />
+                <span>Declaro que o comprovativo e a referência pertencem a um pagamento real efectuado para um dos contactos oficiais do MEGABAZZAR.</span>
+              </label>
+
+              <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                <button
+                  type="submit"
+                  disabled={proofBusy}
+                  className="flex-1 min-h-[48px] px-5 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-300 text-white text-sm font-bold transition-colors"
+                >
+                  {proofBusy ? 'A enviar comprovativo...' : 'Enviar Comprovativo'}
+                </button>
+                <Link
+                  to="/painel/assinatura"
+                  className="min-h-[48px] px-5 py-3 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold inline-flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  Enviar depois
+                </Link>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (merchantStore) {
     const isPending = merchantStore.status === 'PENDING_APPROVAL';
@@ -344,7 +710,7 @@ export const MerchantRegisterPage: React.FC = () => {
     setError(null);
     setBusy(true);
     try {
-      await registerMerchantAndStore({
+      const { storeSlug: createdSlug } = await registerMerchantAndStore({
         fullName: fullName.trim() || profile?.fullName || firebaseUser.displayName || 'Comerciante',
         businessName: businessName.trim(),
         storeSlug: previewSlug,
@@ -375,9 +741,24 @@ export const MerchantRegisterPage: React.FC = () => {
         planType,
       });
       await refreshMerchantStore();
-      navigate(planType === 'TRIAL' ? '/painel' : '/painel/assinatura');
+      if (planType === 'TRIAL') {
+        navigate('/painel');
+      } else {
+        const amount =
+          planType === 'QUARTERLY'
+            ? platformSettings.quarterlyPrice
+            : platformSettings.monthlyPrice;
+        setProofDestNumber(platformSettings.officialContact1);
+        setCreatedPaidStore({
+          slug: createdSlug,
+          name: businessName.trim(),
+          planType,
+          amount,
+        });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao registar a loja.');
+      setError(getFriendlyErrorMessage(err, 'Não foi possível registar a loja. Tenta novamente.'));
     } finally {
       setBusy(false);
     }

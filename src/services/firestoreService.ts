@@ -361,7 +361,8 @@ export async function registerMerchantAndStore(input: {
     }
   } catch (error) {
     if (error instanceof Error && error.message.includes('já está em uso')) throw error;
-    handleFirestoreError(error, OperationType.GET, `stores/${slug}`);
+    console.error('Erro ao verificar slug da loja:', error);
+    throw new Error('Não foi possível verificar o nome da loja. Tenta novamente.');
   }
 
   const missingFields: string[] = [];
@@ -510,7 +511,12 @@ export async function registerMerchantAndStore(input: {
 
     return { storeSlug: slug };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `stores/${slug}`);
+    console.error('Erro ao registar loja:', error);
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (msg.includes('permission') || msg.includes('insufficient')) {
+      throw new Error('Não tens permissão para registar a loja. Verifica a tua sessão e tenta novamente.');
+    }
+    throw new Error('Não foi possível registar a loja. Tenta novamente.');
   }
 }
 
@@ -627,7 +633,12 @@ export async function submitSubscriptionPaymentProof(input: {
     return { submissionId, submissionCode };
   } catch (error) {
     if (error instanceof Error && error.message.includes('referência')) throw error;
-    handleFirestoreError(error, OperationType.CREATE, `subscription_payment_submissions/${submissionId}`);
+    console.error('Erro ao enviar comprovativo de assinatura:', error);
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (msg.includes('permission') || msg.includes('insufficient')) {
+      throw new Error('Não tens permissão para enviar este comprovativo. Verifica a tua sessão e tenta novamente.');
+    }
+    throw new Error('Não foi possível enviar o comprovativo. Tenta novamente.');
   }
 }
 
@@ -980,7 +991,7 @@ export async function adminApproveStoreWithTimeLimit(params: {
         : `Loja ${params.store.name} aprovada e activa!`,
       message: isExpiredImmediately
         ? 'O acesso experimental desta vitrine foi encerrado pelo administrador. Podes activar um plano mensal ou trimestral no painel.'
-        : `O administrador aprovou o teu pedido${params.planType === 'TRIAL' ? ' em Modo Experimental' : ''} com validade de ${days} dia(s). Já podes publicar e atender clientes.`,
+        : `O administrador aprovou o teu pedido${params.planType === 'TRIAL' ? ' em Modo Experimental' : ''} com validade de ${days} ${days === 1 ? 'dia' : 'dias'}. Já podes publicar e atender clientes.`,
       link: '/painel',
     });
 
@@ -989,7 +1000,7 @@ export async function adminApproveStoreWithTimeLimit(params: {
       action: isExpiredImmediately ? 'EXPIRE_TRIAL_ACCESS' : 'APPROVE_AND_SET_TIME_LIMIT',
       targetType: 'stores',
       targetId: params.store.slug,
-      details: `Plano: ${params.planType} | Prazo definido a partir de hoje: ${days} dia(s) (até ${expirationDateIso}). ${params.reason || ''}`.trim(),
+      details: `Plano: ${params.planType} | Prazo definido a partir de hoje: ${days} ${days === 1 ? 'dia' : 'dias'} (até ${expirationDateIso}). ${params.reason || ''}`.trim(),
     });
 
     return expirationDateIso;
@@ -1093,7 +1104,7 @@ export async function checkAndSyncSubscriptionLifecycle(store: Store, sub: Subsc
         recipientId: store.ownerId,
         recipientRole: 'MERCHANT',
         type: 'SUBSCRIPTION_REMINDER_3D',
-        title: `Atenção: faltam ${daysLeft} dia(s) para expirar a assinatura`,
+        title: `Atenção: ${daysLeft === 1 ? 'falta 1 dia' : `faltam ${daysLeft} dias`} para expirar a assinatura`,
         message: `Renove já a assinatura da loja ${store.name} (175 MT mensal ou 300 MT trimestral) para evitar interrupção das suas vendas.`,
         link: '/painel/assinatura',
       });
@@ -1434,7 +1445,7 @@ export async function checkoutMultiStoreOrders(params: {
         recipientRole: 'MERCHANT',
         type: 'NEW_ORDER',
         title: `Novo pedido ${orderNumbers[i]} recebido`,
-        message: `${params.customerName} encomendou ${group.items.length} artigo(s) na loja ${group.store.name} (${group.paymentMethod}).`,
+        message: `${params.customerName} encomendou ${group.items.length} ${group.items.length === 1 ? 'artigo' : 'artigos'} na loja ${group.store.name} (${group.paymentMethod}).`,
         link: '/painel/pedidos',
       });
     }
@@ -1443,7 +1454,7 @@ export async function checkoutMultiStoreOrders(params: {
       recipientId: user.uid,
       recipientRole: 'CUSTOMER',
       type: 'ORDER_CREATED',
-      title: `Pedido(s) registado(s): ${orderNumbers.join(', ')}`,
+      title: `${orderNumbers.length === 1 ? 'Pedido registado' : 'Pedidos registados'}: ${orderNumbers.join(', ')}`,
       message: 'Os seus pedidos foram enviados directamente aos respectivos comerciantes. Acompanhe o estado na sua conta.',
       link: '/conta?tab=pedidos',
     });

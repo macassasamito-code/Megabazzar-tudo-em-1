@@ -169,7 +169,7 @@ export const HomePage: React.FC = () => {
     [categoryNameMap]
   );
 
-  const serviceProviders = useMemo<Store[]>(() => {
+  const allServiceProviders = useMemo<Store[]>(() => {
     const liveServices = liveStores.filter(
       (s) =>
         s.storeType === 'SERVICES' ||
@@ -179,8 +179,22 @@ export const HomePage: React.FC = () => {
     );
     const liveSlugs = new Set(liveServices.map((s) => s.slug));
     const demoServices = DEMO_SERVICE_PROVIDERS.filter((s) => !liveSlugs.has(s.slug));
-    return [...liveServices, ...demoServices].slice(0, 3);
+    return [...liveServices, ...demoServices];
   }, [liveStores]);
+
+  const serviceProviders = useMemo<Store[]>(
+    () => allServiceProviders.slice(0, 3),
+    [allServiceProviders]
+  );
+
+  const activeServiceProfessions = useMemo(() => {
+    const activeSlugs = new Set(
+      allServiceProviders
+        .map((p) => (p.serviceCategory || '').toLowerCase())
+        .filter(Boolean)
+    );
+    return SERVICE_PROFESSIONS.filter((prof) => activeSlugs.has(prof.slug.toLowerCase()));
+  }, [allServiceProviders]);
 
   const filteredProducts = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -479,7 +493,7 @@ export const HomePage: React.FC = () => {
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 tabular-nums">
                 {loading
                   ? 'A sincronizar catálogo...'
-                  : `${filteredProducts.length} oferta(s) encontrada(s) · Pagamento directo ao vendedor`}
+                  : `${filteredProducts.length} ${filteredProducts.length === 1 ? 'oferta encontrada' : 'ofertas encontradas'} · Pagamento directo ao vendedor`}
               </p>
             </div>
 
@@ -706,18 +720,20 @@ export const HomePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Quick Profession Links */}
-          <div className="flex flex-wrap items-center gap-2">
-            {SERVICE_PROFESSIONS.slice(0, 10).map((prof) => (
-              <Link
-                key={prof.slug}
-                to="/servicos"
-                className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-orange-50 dark:hover:bg-orange-500/15 hover:text-orange-700 dark:hover:text-orange-300 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap transition-colors"
-              >
-                {prof.name}
-              </Link>
-            ))}
-          </div>
+          {/* Quick Profession Links (only professions with providers) */}
+          {activeServiceProfessions.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {activeServiceProfessions.map((prof) => (
+                <Link
+                  key={prof.slug}
+                  to={`/servicos?prof=${encodeURIComponent(prof.slug)}`}
+                  className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-orange-50 dark:hover:bg-orange-500/15 hover:text-orange-700 dark:hover:text-orange-300 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap transition-colors"
+                >
+                  {prof.name}
+                </Link>
+              ))}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {serviceProviders.map((provider) => {

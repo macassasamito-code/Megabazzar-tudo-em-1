@@ -15,7 +15,7 @@ import type {
   SubscriptionPlanType,
 } from '../types/megabazzar';
 import { submitSubscriptionPaymentProof } from '../services/firestoreService';
-import { compressImageFile, formatMZN } from '../utils/format';
+import { compressImageFile, formatMZN, getFriendlyErrorMessage } from '../utils/format';
 
 interface SubscriptionPaymentFormProps {
   store: Store;
@@ -112,7 +112,7 @@ export const SubscriptionPaymentForm: React.FC<SubscriptionPaymentFormProps> = (
       setConfirmedDeclaration(false);
       onSubmitted();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível enviar o comprovativo.');
+      setError(getFriendlyErrorMessage(err, 'Não foi possível enviar o comprovativo. Tenta novamente.'));
     } finally {
       setSubmitting(false);
     }

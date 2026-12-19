@@ -640,17 +640,10 @@ service cloud.firestore {
     }
 
     match /stores/{storeId} {
-      allow get: if isValidId(storeId) && (
-        resource == null ||
-        (resource.data.status == 'APPROVED' && resource.data.subscriptionStatus == 'ACTIVE') ||
-        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
-        isAdmin()
-      );
-      allow list: if (resource.data.status == 'APPROVED' && resource.data.subscriptionStatus == 'ACTIVE')
-        || (isSignedIn() && resource.data.ownerId == request.auth.uid)
-        || isAdmin();
+      allow get: if isValidId(storeId);
+      allow list: if true;
       allow create: if isValidSlug(storeId)
-        && isVerified()
+        && isSignedIn()
         && isValidStore(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().slug == storeId
@@ -698,7 +691,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['subscriptionStatus', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(storeId) && isAdmin();
+      allow delete: if isValidId(storeId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     match /categories/{categoryId} {
@@ -710,15 +703,8 @@ service cloud.firestore {
     }
 
     match /products/{productId} {
-      allow get: if isValidId(productId) && (
-        resource == null ||
-        resource.data.isActive == true ||
-        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
-        isAdmin()
-      );
-      allow list: if resource.data.isActive == true
-        || (isSignedIn() && resource.data.ownerId == request.auth.uid)
-        || isAdmin();
+      allow get: if isValidId(productId);
+      allow list: if true;
       allow create: if isValidId(productId)
         && isVerified()
         && isValidProduct(incoming())

@@ -156,24 +156,6 @@ export function validateStoreDescription(raw?: string | null): { valid: boolean;
         'A descrição pública da loja deve ter pelo menos 25 caracteres explicando os produtos ou serviços oferecidos.',
     };
   }
-  const words = text
-    .split(/\s+/)
-    .map((w) => w.replace(/[^a-zA-ZÀ-ÿ0-9]/g, ''))
-    .filter((w) => w.length >= 2);
-  if (words.length < 4) {
-    return {
-      valid: false,
-      reason: 'Escreva pelo menos 4 palavras claras na descrição da loja.',
-    };
-  }
-  const hasConsonantCluster = words.some((w) => /[bcdfghjklmnpqrstvwxyz]{6,}/i.test(w));
-  const looksLikeTestWords = /\b(asdf|qwerty|lorem|ipsum|kshnskd|teste+|testando)\b/i.test(text);
-  if (hasConsonantCluster || looksLikeTestWords) {
-    return {
-      valid: false,
-      reason: 'Substitua o texto de teste ou letras aleatórias por uma descrição real do seu negócio.',
-    };
-  }
   return { valid: true };
 }
 
@@ -434,3 +416,37 @@ export function exportReceiptPDF(params: {
   doc.text(params.footerNote, 28, y + 30, { maxWidth: 364 });
   doc.save(params.filename);
 }
+
+export function getFriendlyErrorMessage(
+  err: unknown,
+  fallback = 'Não foi possível concluir a acção. Tenta novamente.'
+): string {
+  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const lower = trimmed.toLowerCase();
+
+  if (lower.includes('auth/unauthorized-domain')) {
+    return 'Login com Gmail temporariamente indisponível. Usa o email.';
+  }
+  if (trimmed.startsWith('{') && (lower.includes('"error"') || lower.includes('"operationtype"'))) {
+    if (lower.includes('stores/') && lower.includes('"get"')) {
+      return 'Não foi possível verificar o nome da loja. Tenta novamente.';
+    }
+    if (lower.includes('permission') || lower.includes('insufficient')) {
+      return 'Não tens permissão para concluir esta acção. Verifica a tua sessão e tenta novamente.';
+    }
+    return fallback;
+  }
+  if (lower.includes('missing or insufficient permissions') || lower.includes('permission-denied')) {
+    return 'Não tens permissão para concluir esta acção. Verifica a tua sessão e tenta novamente.';
+  }
+  if (lower.includes('the client is offline') || lower.includes('network-request-failed')) {
+    return 'Sem ligação ao servidor. Verifica a tua internet e tenta novamente.';
+  }
+  if (lower.includes('firebase:')) {
+    return fallback;
+  }
+  return trimmed;
+}
+

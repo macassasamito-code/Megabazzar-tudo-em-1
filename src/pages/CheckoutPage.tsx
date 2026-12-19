@@ -411,8 +411,11 @@ export const CheckoutPage: React.FC = () => {
             Encomenda Registada com Sucesso!
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-            Foram criados <strong>{completedOrders.length}</strong> pedido(s) directo(s) para os
-            comerciantes:
+            {completedOrders.length === 1 ? 'Foi criado' : 'Foram criados'}{' '}
+            <strong>{completedOrders.length}</strong>{' '}
+            {completedOrders.length === 1
+              ? 'pedido directo para o comerciante:'
+              : 'pedidos directos para os comerciantes:'}
           </p>
           <p className="mt-2 font-mono text-sm font-semibold text-[#0B1F3A] dark:text-orange-400">
             {completedOrders.join(' · ')}
@@ -950,7 +953,7 @@ export const CheckoutPage: React.FC = () => {
               </div>
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
                 <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                  Total Geral
+                  Total Geral:
                 </span>{' '}
                 <span className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 tabular-nums shrink-0">
                   {formatMZN(grandTotal)}
@@ -971,7 +974,7 @@ export const CheckoutPage: React.FC = () => {
               disabled={submitting || (!firebaseUser && !hasOnlyDemoGroups)}
               className="w-full py-3.5 px-5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-sm font-semibold transition-colors min-h-[48px]"
             >
-              {submitting ? 'A registar encomenda(s)...' : 'Confirmar Encomenda'}
+              {submitting ? 'A registar encomenda...' : 'Confirmar Encomenda'}
             </button>
           </div>
         </aside>

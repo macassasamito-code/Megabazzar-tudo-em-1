@@ -4,7 +4,7 @@ import { doc, getDocFromServer, getFirestore, initializeFirestore, type Firestor
 
 const firebaseConfig = {
   apiKey: "AIzaSyCX1Hw-Gc55AbsBNbap6M9WcUyChmLopV4",
-  authDomain: "natural-buckeye-wtvkm.firebaseapp.com",
+  authDomain: "incluarte-b8987.firebaseapp.com",
   projectId: "incluarte-b8987",
   storageBucket: "incluarte-b8987.firebasestorage.app",
   messagingSenderId: "998210568779",
@@ -77,7 +77,17 @@ export function handleFirestoreError(
     path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const rawLower = errInfo.error.toLowerCase();
+  if (path?.startsWith('stores/') && operationType === OperationType.GET) {
+    throw new Error('Não foi possível verificar o nome da loja. Tenta novamente.');
+  }
+  if (rawLower.includes('permission-denied') || rawLower.includes('missing or insufficient permissions')) {
+    throw new Error('Não tens permissão para concluir esta acção. Verifica a tua sessão e tenta novamente.');
+  }
+  if (rawLower.includes('unavailable') || rawLower.includes('offline') || rawLower.includes('network')) {
+    throw new Error('Sem ligação ao servidor. Verifica a tua internet e tenta novamente.');
+  }
+  throw new Error('Ocorreu um erro ao processar o pedido. Tenta novamente.');
 }
 
 export async function testFirestoreConnection(): Promise<boolean> {

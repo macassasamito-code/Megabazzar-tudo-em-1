@@ -592,21 +592,30 @@ export const AdminDashboardPage: React.FC = () => {
               onClick={() => switchTab('lojas')}
               className="font-semibold text-orange-600 dark:text-orange-400 hover:underline tabular-nums"
             >
-              {pendingStoresList.length} pedido(s) de loja pendente(s)
+              {pendingStoresList.length}{' '}
+              {pendingStoresList.length === 1
+                ? 'pedido de loja pendente'
+                : 'pedidos de loja pendentes'}
             </button>
             <button
               type="button"
               onClick={() => switchTab('lojas')}
               className="font-semibold text-[#0B1F3A] dark:text-sky-300 hover:underline tabular-nums"
             >
-              {incompleteAttemptsList.length} tentativa(s) ou rascunho(s) registado(s)
+              {incompleteAttemptsList.length}{' '}
+              {incompleteAttemptsList.length === 1
+                ? 'tentativa ou rascunho registado'
+                : 'tentativas ou rascunhos registados'}
             </button>
             <button
               type="button"
               onClick={() => switchTab('verificacao')}
               className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline tabular-nums"
             >
-              {overviewStats.pendingProofs} comprovativo(s) por verificar
+              {overviewStats.pendingProofs}{' '}
+              {overviewStats.pendingProofs === 1
+                ? 'comprovativo por verificar'
+                : 'comprovativos por verificar'}
             </button>
           </div>
           <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
@@ -1906,7 +1915,10 @@ export const AdminDashboardPage: React.FC = () => {
                     {formatMZN(overviewStats.totalSubscriptionRevenue)}
                   </p>
                   <p className="mt-1 text-xs text-slate-300">
-                    {subscriptionPayments.length} assinatura(s) verificada(s) nos contactos oficiais
+                    {subscriptionPayments.length}{' '}
+                    {subscriptionPayments.length === 1
+                      ? 'assinatura verificada nos contactos oficiais'
+                      : 'assinaturas verificadas nos contactos oficiais'}
                   </p>
                 </div>
                 <div className="sm:border-l sm:border-white/15 sm:pl-6">

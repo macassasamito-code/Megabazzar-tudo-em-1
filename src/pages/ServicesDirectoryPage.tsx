@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Briefcase,
   Camera,
@@ -40,10 +40,20 @@ export const ServicesDirectoryPage: React.FC = () => {
   const [livePortfolio, setLivePortfolio] = useState<ServicePortfolioItem[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const [searchParams] = useSearchParams();
   const [search, setSearch] = useState('');
-  const [selectedProfession, setSelectedProfession] = useState<string>('all');
+  const [selectedProfession, setSelectedProfession] = useState<string>(
+    () => searchParams.get('prof') || 'all'
+  );
   const [selectedProvince, setSelectedProvince] = useState<string>('all');
   const [lightboxItem, setLightboxItem] = useState<ServicePortfolioItem | null>(null);
+
+  useEffect(() => {
+    const profParam = searchParams.get('prof');
+    if (profParam) {
+      setSelectedProfession(profParam);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     let active = true;

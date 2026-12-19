@@ -46,7 +46,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
@@ -91,6 +91,7 @@ import {
   formatDateTimeMZ,
   formatMZN,
   getDaysRemaining,
+  getFriendlyErrorMessage,
   isOfficialPlatformPhone,
   isSafeImageUrl,
   validateStoreDescription,
@@ -193,6 +194,7 @@ export const MerchantDashboardPage: React.FC = () => {
   const [pImages, setPImages] = useState<string[]>([]);
   const [pActive, setPActive] = useState(true);
   const [savingProduct, setSavingProduct] = useState(false);
+  const [confirmDeleteProductId, setConfirmDeleteProductId] = useState<string | null>(null);
 
   // Service portfolio state
   const [portTitle, setPortTitle] = useState('');
@@ -621,7 +623,7 @@ export const MerchantDashboardPage: React.FC = () => {
       await loadMerchantData();
       notify(editingProductId ? 'Produto actualizado com sucesso.' : 'Produto publicado com sucesso.');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Erro ao guardar produto.');
+      notify(getFriendlyErrorMessage(err, 'Erro ao guardar produto.'));
     } finally {
       setSavingProduct(false);
     }
@@ -639,14 +641,21 @@ export const MerchantDashboardPage: React.FC = () => {
       );
       notify(nextActive ? 'Produto activado no catálogo.' : 'Produto pausado.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `products/${p.id}`);
+      console.error('Erro ao actualizar estado do produto:', err);
+      notify(getFriendlyErrorMessage(err, 'Não foi possível actualizar o estado do produto.'));
     }
   };
 
   const handleDeleteProduct = async (productId: string) => {
-    await deleteProduct(productId);
-    setProducts((prev) => prev.filter((p) => p.id !== productId));
-    notify('Produto removido do catálogo.');
+    try {
+      await deleteProduct(productId);
+      setProducts((prev) => prev.filter((p) => p.id !== productId));
+      setConfirmDeleteProductId(null);
+      notify('Produto eliminado do catálogo.');
+    } catch (err) {
+      console.error('Erro ao eliminar produto:', err);
+      notify(getFriendlyErrorMessage(err, 'Não foi possível eliminar o produto.'));
+    }
   };
 
   const handleUploadPortfolioImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -762,7 +771,8 @@ export const MerchantDashboardPage: React.FC = () => {
       await Promise.all([refreshMerchantStore(), loadMerchantData()]);
       notify('Definições da loja e contas de pagamento guardadas com sucesso.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `stores/${merchantStore.slug}`);
+      console.error('Erro ao guardar definições da loja:', err);
+      notify(getFriendlyErrorMessage(err, 'Não foi possível guardar as definições da loja.'));
     }
   };
 
@@ -1434,14 +1444,38 @@ export const MerchantDashboardPage: React.FC = () => {
                               </>
                             )}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteProduct(p.id)}
-                            className="inline-flex items-center justify-center gap-1 min-h-[44px] px-2 rounded-lg border border-red-200 dark:border-red-900 text-xs font-semibold text-red-600 dark:text-red-400"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            Apagar
-                          </button>
+                          {confirmDeleteProductId === p.id ? (
+                            <div className="col-span-3 flex items-center justify-between gap-2 pt-1">
+                              <span className="text-xs font-semibold text-red-600 dark:text-red-400">
+                                Confirmar eliminação?
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteProductId(null)}
+                                  className="min-h-[44px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                                >
+                                  Cancelar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteProduct(p.id)}
+                                  className="min-h-[44px] px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
+                                >
+                                  Confirmar
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteProductId(p.id)}
+                              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-2 rounded-lg border border-red-200 dark:border-red-900 text-xs font-semibold text-red-600 dark:text-red-400"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Eliminar
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1528,14 +1562,33 @@ export const MerchantDashboardPage: React.FC = () => {
                                     </>
                                   )}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteProduct(p.id)}
-                                  className="inline-flex items-center gap-1 min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  Apagar
-                                </button>
+                                {confirmDeleteProductId === p.id ? (
+                                  <div className="inline-flex items-center gap-1 ml-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteProduct(p.id)}
+                                      className="inline-flex items-center min-h-[44px] px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
+                                    >
+                                      Confirmar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteProductId(null)}
+                                      className="inline-flex items-center min-h-[44px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                    >
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteProductId(p.id)}
+                                    className="inline-flex items-center gap-1 min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    Eliminar
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -1789,7 +1842,10 @@ export const MerchantDashboardPage: React.FC = () => {
                     </h3>
                     {orderItems.length === 0 ? (
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {selectedOrder.itemsCount} artigo(s) registado(s) neste pedido.
+                        {selectedOrder.itemsCount}{' '}
+                        {selectedOrder.itemsCount === 1
+                          ? 'artigo registado neste pedido.'
+                          : 'artigos registados neste pedido.'}
                       </p>
                     ) : (
                       <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
@@ -1837,7 +1893,7 @@ export const MerchantDashboardPage: React.FC = () => {
                       <span className="font-mono tabular-nums">{formatMZN(selectedOrder.deliveryFee)}</span>
                     </div>
                     <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-700 font-bold text-[#0B1F3A] dark:text-slate-100">
-                      <span>Total Geral</span>
+                      <span>Total Geral:</span>
                       <span className="font-mono text-base tabular-nums">{formatMZN(selectedOrder.total)}</span>
                     </div>
                   </div>

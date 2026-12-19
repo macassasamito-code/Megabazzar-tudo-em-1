@@ -48,10 +48,9 @@ export function mapFirebaseAuthError(err: unknown): MappedAuthError {
   }
 
   if (code.includes('auth/unauthorized-domain')) {
-    const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'este domínio';
     return {
       code: 'auth/unauthorized-domain',
-      message: `O domínio "${currentHost}" ainda não está autorizado no Firebase Authentication. Abre o site no domínio oficial ou adiciona "${currentHost}" em Authentication → Settings → Authorized domains.`,
+      message: 'Login com Gmail temporariamente indisponível. Usa o email.',
     };
   }
 

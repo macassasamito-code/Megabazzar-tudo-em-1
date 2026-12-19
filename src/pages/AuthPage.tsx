@@ -383,7 +383,7 @@ export const AuthPage: React.FC = () => {
               {mode === 'reset'
                 ? 'Recebe o link no teu email para definir uma nova palavra-passe.'
                 : mode === 'register'
-                  ? 'Cria a tua conta com email primeiramente ou acede directamente com o teu Gmail.'
+                  ? 'Primeiro, cria a tua conta com email ou acede directamente com o teu Gmail.'
                   : 'Entra com o teu email ou escolhe a tua conta Gmail abaixo.'}
             </p>
           </div>
