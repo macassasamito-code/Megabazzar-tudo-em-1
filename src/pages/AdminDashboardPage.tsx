@@ -101,7 +101,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as AdminTab) || 'verificacao';
 
-  const { firebaseUser, isAdmin, platformSettings, refreshSettings } = useAuth();
+  const { firebaseUser, isAdmin, platformSettings, loading: authLoading, refreshSettings } = useAuth();
   const { isDark } = useTheme();
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [loading, setLoading] = useState(true);
@@ -370,6 +370,21 @@ export const AdminDashboardPage: React.FC = () => {
       return true;
     });
   }, [orders, finMerchant, finMethod, finStatus]);
+
+  if (authLoading) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="max-w-xl mx-auto px-4 py-20 text-center space-y-3"
+      >
+        <div className="w-9 h-9 mx-auto rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-orange-500 animate-spin" />
+        <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+          A verificar sessão...
+        </p>
+      </div>
+    );
+  }
 
   if (!firebaseUser || !isAdmin) {
     return (
@@ -1197,7 +1212,15 @@ export const AdminDashboardPage: React.FC = () => {
                 <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 mb-4">
                   Separação Financeira: Receita de Assinaturas vs Volume de Vendas dos Comerciantes
                 </h3>
-                <div className="h-60">
+                <ul className="sr-only">
+                  <li>
+                    {`Assinaturas MEGABAZZAR: ${formatMZN(overviewStats.totalSubscriptionRevenue)}`}
+                  </li>
+                  <li>
+                    {`Vendas Directas Comerciantes (0% comissão): ${formatMZN(overviewStats.reportedMerchantSales)}`}
+                  </li>
+                </ul>
+                <div className="h-60" aria-hidden="true">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart
                       data={[

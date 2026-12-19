@@ -46,10 +46,13 @@ export const AuthPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const redirect = searchParams.get('redirect') || '/';
   const initialRole = searchParams.get('tipo') === 'comerciante' ? 'MERCHANT' : 'CUSTOMER';
-  const initialMode: AuthMode = searchParams.get('modo') === 'entrar' ? 'login' : 'register';
+  const rawMode = searchParams.get('modo');
+  const initialMode: AuthMode =
+    rawMode === 'criar' || rawMode === 'registar' ? 'register' : 'login';
 
   const {
     firebaseUser,
+    profile,
     merchantStore,
     isAdmin,
     loading: authLoading,
@@ -82,7 +85,7 @@ export const AuthPage: React.FC = () => {
     }
     if (isAdmin) return '/admin';
     if (merchantStore) return '/painel';
-    return role === 'MERCHANT' ? '/abrir-loja' : '/';
+    return '/conta';
   };
 
   useEffect(() => {
@@ -90,7 +93,7 @@ export const AuthPage: React.FC = () => {
       navigate(resolveDestination(), { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, firebaseUser, merchantStore, isAdmin]);
+  }, [authLoading, firebaseUser, profile, merchantStore, isAdmin]);
 
   const mapAuthError = (err: unknown) => {
     const mapped = mapFirebaseAuthError(err);
@@ -181,7 +184,9 @@ export const AuthPage: React.FC = () => {
         }
       } else {
         await resetPassword(cleanEmail);
-        setInfo('Enviámos um link de recuperação de palavra-passe para o teu email.');
+        setInfo(
+          'Se existir uma conta com palavra-passe para este email, enviámos um link de recuperação (verifica também Spam/Lixo). Se criaste a conta com Google/Gmail, clica em «Entrar com Gmail» abaixo.'
+        );
         setMode('login');
       }
     } catch (err) {
@@ -383,26 +388,9 @@ export const AuthPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Priority Tab Switcher: Criar Conta FIRST, Entrar SECOND */}
+          {/* Tab Switcher: Entrar FIRST, Criar Conta SECOND */}
           {mode !== 'reset' && (
             <div className="mt-5 grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('register');
-                  setError(null);
-                  setInfo(null);
-                  setNeedsVerificationRetry(false);
-                }}
-                className={`py-2.5 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                  mode === 'register'
-                    ? 'bg-white dark:bg-slate-900 text-orange-600 dark:text-orange-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                Criar Conta
-              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -411,14 +399,31 @@ export const AuthPage: React.FC = () => {
                   setInfo(null);
                   setNeedsVerificationRetry(false);
                 }}
-                className={`py-2.5 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                className={`min-h-[44px] py-2.5 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                   mode === 'login'
                     ? 'bg-white dark:bg-slate-900 text-[#0B1F3A] dark:text-slate-100 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 <Mail className="w-3.5 h-3.5" />
-                Já tenho conta
+                Entrar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('register');
+                  setError(null);
+                  setInfo(null);
+                  setNeedsVerificationRetry(false);
+                }}
+                className={`min-h-[44px] py-2.5 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  mode === 'register'
+                    ? 'bg-white dark:bg-slate-900 text-orange-600 dark:text-orange-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                Criar Conta
               </button>
             </div>
           )}
@@ -628,14 +633,31 @@ export const AuthPage: React.FC = () => {
           </p>
 
           {mode === 'reset' && (
-            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setMode('login')}
-                className="text-xs font-semibold text-[#0B1F3A] dark:text-slate-200 hover:text-orange-600 dark:hover:text-orange-400"
-              >
-                ← Voltar ao login
-              </button>
+            <div className="mt-5 space-y-4">
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 space-y-2.5">
+                <p className="leading-relaxed">
+                  <strong>Usas uma conta Gmail?</strong> Se a conta foi criada com o Google ou não
+                  receberes o email de recuperação, entra directamente sem precisar de palavra-passe:
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleGoogle}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold flex items-center justify-center gap-2.5 transition-colors min-h-[44px] disabled:opacity-50"
+                >
+                  <GmailIcon className="w-4 h-4 shrink-0" />
+                  <span>Entrar com Gmail</span>
+                </button>
+              </div>
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setMode('login')}
+                  className="min-h-[44px] text-xs font-semibold text-[#0B1F3A] dark:text-slate-200 hover:text-orange-600 dark:hover:text-orange-400"
+                >
+                  ← Voltar ao login
+                </button>
+              </div>
             </div>
           )}
         </div>

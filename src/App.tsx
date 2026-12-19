@@ -115,6 +115,11 @@ const AppShell: React.FC = () => {
             <Route path="/painel/pagamentos" element={<MerchantDashboardPage />} />
             <Route path="/painel/assinatura" element={<MerchantDashboardPage />} />
             <Route path="/painel/definicoes" element={<MerchantDashboardPage />} />
+            <Route path="/produtos" element={<Navigate to="/painel/produtos" replace />} />
+            <Route path="/pedidos" element={<Navigate to="/painel/pedidos" replace />} />
+            <Route path="/pagamentos" element={<Navigate to="/painel/pagamentos" replace />} />
+            <Route path="/assinatura" element={<Navigate to="/painel/assinatura" replace />} />
+            <Route path="/definicoes" element={<Navigate to="/painel/definicoes" replace />} />
             <Route path="/comerciante" element={<ComercianteRedirect />} />
             <Route path="/painel-demo" element={<DemoMerchantPanelPage />} />
             <Route path="/admin" element={<AdminDashboardPage />} />

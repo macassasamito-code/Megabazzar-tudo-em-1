@@ -200,7 +200,8 @@ export const Navbar: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setNotifOpen(false)}
-                      className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                      aria-label="Fechar notificações"
+                      className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                     >
                       <X className="w-4 h-4" />
                     </button>

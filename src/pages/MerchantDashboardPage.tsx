@@ -152,6 +152,7 @@ export const MerchantDashboardPage: React.FC = () => {
     merchantStore,
     merchantSubscription,
     platformSettings,
+    loading: authLoading,
     refreshMerchantStore,
   } = useAuth();
   const { isDark } = useTheme();
@@ -424,6 +425,21 @@ export const MerchantDashboardPage: React.FC = () => {
     setStatusMessage(msg);
     setTimeout(() => setStatusMessage(null), 4000);
   };
+
+  if (authLoading) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="max-w-xl mx-auto px-4 py-20 text-center space-y-3"
+      >
+        <div className="w-9 h-9 mx-auto rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-orange-500 animate-spin" />
+        <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+          A verificar sessão...
+        </p>
+      </div>
+    );
+  }
 
   if (!firebaseUser) {
     return (
@@ -929,32 +945,41 @@ export const MerchantDashboardPage: React.FC = () => {
                       As vendas reais da tua loja aparecerão aqui em gráfico.
                     </div>
                   ) : (
-                    <div className="h-56">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={metrics.chartData}>
-                          <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#334155' : '#e2e8f0'} />
-                          <XAxis
-                            dataKey="date"
-                            tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#475569' }}
-                          />
-                          <YAxis tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#475569' }} />
-                          <Tooltip
-                            cursor={{ fill: isDark ? 'rgba(148,163,184,0.1)' : 'rgba(15,23,42,0.05)' }}
-                            content={({ active, payload, label }) =>
-                              active && payload && payload.length ? (
-                                <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs shadow-lg">
-                                  <p className="font-semibold text-slate-900 dark:text-slate-100">{label}</p>
-                                  <p className="font-mono font-bold text-[#0B1F3A] dark:text-orange-400 mt-0.5">
-                                    {formatMZN(Number(payload[0].value ?? 0))}
-                                  </p>
-                                </div>
-                              ) : null
-                            }
-                          />
-                          <Bar dataKey="total" fill={isDark ? '#f97316' : '#0B1F3A'} radius={[6, 6, 0, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
+                    <>
+                      <ul className="sr-only">
+                        {metrics.chartData.map((item) => (
+                          <li key={item.date}>
+                            {`${item.date}: ${formatMZN(item.total)}`}
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="h-56" aria-hidden="true">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={metrics.chartData}>
+                            <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#334155' : '#e2e8f0'} />
+                            <XAxis
+                              dataKey="date"
+                              tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#475569' }}
+                            />
+                            <YAxis tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#475569' }} />
+                            <Tooltip
+                              cursor={{ fill: isDark ? 'rgba(148,163,184,0.1)' : 'rgba(15,23,42,0.05)' }}
+                              content={({ active, payload, label }) =>
+                                active && payload && payload.length ? (
+                                  <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs shadow-lg">
+                                    <p className="font-semibold text-slate-900 dark:text-slate-100">{label}</p>
+                                    <p className="font-mono font-bold text-[#0B1F3A] dark:text-orange-400 mt-0.5">
+                                      {formatMZN(Number(payload[0].value ?? 0))}
+                                    </p>
+                                  </div>
+                                ) : null
+                              }
+                            />
+                            <Bar dataKey="total" fill={isDark ? '#f97316' : '#0B1F3A'} radius={[6, 6, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </>
                   )}
                 </div>
 

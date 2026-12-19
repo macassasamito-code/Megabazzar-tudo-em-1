@@ -4,7 +4,7 @@ import { doc, getDocFromServer, getFirestore, initializeFirestore, type Firestor
 
 const firebaseConfig = {
   apiKey: "AIzaSyCX1Hw-Gc55AbsBNbap6M9WcUyChmLopV4",
-  authDomain: "megabazzartudoem1.incluarte.online",
+  authDomain: "natural-buckeye-wtvkm.firebaseapp.com",
   projectId: "incluarte-b8987",
   storageBucket: "incluarte-b8987.firebasestorage.app",
   messagingSenderId: "998210568779",

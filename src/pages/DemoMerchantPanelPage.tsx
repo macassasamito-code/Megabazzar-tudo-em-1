@@ -380,7 +380,14 @@ export const DemoMerchantPanelPage: React.FC = () => {
                       </div>
                       <BarChart3 className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                     </div>
-                    <div className="h-60">
+                    <ul className="sr-only">
+                      {INCLUCOMERCE_CHART_DATA.map((item) => (
+                        <li key={item.dia}>
+                          {`${item.dia}: ${formatMZN(item.vendas)}`}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="h-60" aria-hidden="true">
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={INCLUCOMERCE_CHART_DATA}>
                           <CartesianGrid

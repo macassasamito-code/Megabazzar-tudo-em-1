@@ -47,7 +47,7 @@ export const CustomerAccountPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as CustomerTab) || 'pedidos';
 
-  const { firebaseUser, profile, platformSettings } = useAuth();
+  const { firebaseUser, profile, platformSettings, loading: authLoading } = useAuth();
   const [tab, setTab] = useState<CustomerTab>(initialTab);
   const [orders, setOrders] = useState<Order[]>([]);
   const [favoriteProducts, setFavoriteProducts] = useState<Product[]>([]);
@@ -135,6 +135,21 @@ export const CustomerAccountPage: React.FC = () => {
       active = false;
     };
   }, [firebaseUser, profile?.favoriteProductIds]);
+
+  if (authLoading) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="max-w-xl mx-auto px-4 py-20 text-center space-y-3"
+      >
+        <div className="w-9 h-9 mx-auto rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-orange-500 animate-spin" />
+        <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+          A verificar sessão...
+        </p>
+      </div>
+    );
+  }
 
   if (!firebaseUser) {
     return (

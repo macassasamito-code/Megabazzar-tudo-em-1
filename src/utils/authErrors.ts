@@ -22,10 +22,15 @@ export function mapFirebaseAuthError(err: unknown): MappedAuthError {
     };
   }
 
-  if (
-    msg === 'AUTH_GOOGLE_ONLY_ACCOUNT' ||
-    code.includes('auth/account-exists-with-different-credential')
-  ) {
+  if (code.includes('auth/account-exists-with-different-credential')) {
+    return {
+      code: 'auth/account-exists-with-different-credential',
+      message:
+        'Esta conta foi criada com email e palavra-passe. Entra com o email ou usa Esqueci a palavra-passe.',
+    };
+  }
+
+  if (msg === 'AUTH_GOOGLE_ONLY_ACCOUNT') {
     return {
       code: 'AUTH_GOOGLE_ONLY_ACCOUNT',
       googleOnly: true,
@@ -52,6 +57,7 @@ export function mapFirebaseAuthError(err: unknown): MappedAuthError {
 
   if (
     code.includes('auth/invalid-credential') ||
+    code.includes('auth/invalid-login-credentials') ||
     code.includes('auth/wrong-password') ||
     code.includes('auth/user-not-found')
   ) {
@@ -86,7 +92,7 @@ export function mapFirebaseAuthError(err: unknown): MappedAuthError {
     return {
       code: 'auth/email-already-in-use',
       message:
-        'Este email já tem conta. Muda para "Já tenho conta" para entrar ou usa o botão Gmail abaixo.',
+        'Este email já tem conta. Muda para "Entrar" para aceder ou usa o botão Gmail abaixo.',
     };
   }
 
@@ -158,6 +164,111 @@ export function mapFirebaseAuthError(err: unknown): MappedAuthError {
       code: 'auth/invalid-api-key',
       message:
         'Configuração de autenticação inválida no servidor Firebase. Contacta o administrador da plataforma.',
+    };
+  }
+
+  if (code.includes('auth/credential-already-in-use')) {
+    return {
+      code: 'auth/credential-already-in-use',
+      message: 'Esta credencial já está associada a outra conta.',
+    };
+  }
+
+  if (code.includes('auth/provider-already-linked')) {
+    return {
+      code: 'auth/provider-already-linked',
+      message: 'Este método de autenticação já está ligado à tua conta.',
+    };
+  }
+
+  if (code.includes('auth/no-such-provider')) {
+    return {
+      code: 'auth/no-such-provider',
+      message: 'Este método de autenticação não está ligado à tua conta.',
+    };
+  }
+
+  if (code.includes('auth/requires-recent-login')) {
+    return {
+      code: 'auth/requires-recent-login',
+      message: 'Por segurança, volta a iniciar sessão para concluir esta acção.',
+    };
+  }
+
+  if (code.includes('auth/user-token-expired')) {
+    return {
+      code: 'auth/user-token-expired',
+      message: 'A tua sessão expirou. Inicia sessão novamente.',
+    };
+  }
+
+  if (code.includes('auth/expired-action-code')) {
+    return {
+      code: 'auth/expired-action-code',
+      message: 'Este link expirou. Pede um novo link e tenta novamente.',
+    };
+  }
+
+  if (code.includes('auth/invalid-action-code')) {
+    return {
+      code: 'auth/invalid-action-code',
+      message: 'Este link é inválido ou já foi utilizado. Pede um novo link.',
+    };
+  }
+
+  if (code.includes('auth/timeout')) {
+    return {
+      code: 'auth/timeout',
+      message: 'O pedido demorou demasiado tempo a responder. Tenta novamente.',
+    };
+  }
+
+  if (code.includes('auth/rejected-credential')) {
+    return {
+      code: 'auth/rejected-credential',
+      message: 'As credenciais fornecidas foram rejeitadas. Verifica os dados e tenta novamente.',
+    };
+  }
+
+  if (code.includes('auth/captcha-check-failed')) {
+    return {
+      code: 'auth/captcha-check-failed',
+      message: 'A verificação de segurança falhou. Actualiza a página e tenta novamente.',
+    };
+  }
+
+  if (
+    code.includes('auth/invalid-phone-number') ||
+    code.includes('auth/missing-phone-number')
+  ) {
+    return {
+      code: 'auth/invalid-phone-number',
+      message: 'Número de telemóvel inválido. Verifica o formato e tenta novamente.',
+    };
+  }
+
+  if (code.includes('auth/email-change-needs-verification')) {
+    return {
+      code: 'auth/email-change-needs-verification',
+      message: 'Verifica o novo endereço de email antes de concluir a alteração.',
+    };
+  }
+
+  if (
+    code.includes('auth/missing-continue-uri') ||
+    code.includes('auth/invalid-continue-uri') ||
+    code.includes('auth/unauthorized-continue-uri')
+  ) {
+    return {
+      code: 'auth/invalid-continue-uri',
+      message: 'O endereço de redireccionamento não está autorizado na configuração do Firebase.',
+    };
+  }
+
+  if (code.includes('auth/app-deleted') || code.includes('auth/argument-error')) {
+    return {
+      code: 'auth/argument-error',
+      message: 'Erro na configuração da autenticação. Actualiza a página e tenta novamente.',
     };
   }
 
