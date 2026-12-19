@@ -131,6 +131,7 @@ export const MerchantRegisterPage: React.FC = () => {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
   const lastDraftFingerprintRef = useRef<string>('');
 
   // Post-creation paid plan proof state
@@ -685,6 +686,11 @@ export const MerchantRegisterPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (currentStep !== 3) {
+      handleNextStep();
+      return;
+    }
+    if (submittingRef.current || busy) return;
     if (!firebaseUser) {
       navigate('/entrar?tipo=comerciante&redirect=/abrir-loja');
       return;
@@ -708,6 +714,7 @@ export const MerchantRegisterPage: React.FC = () => {
       return;
     }
     setError(null);
+    submittingRef.current = true;
     setBusy(true);
     try {
       const { storeSlug: createdSlug } = await registerMerchantAndStore({
@@ -760,6 +767,7 @@ export const MerchantRegisterPage: React.FC = () => {
     } catch (err) {
       setError(getFriendlyErrorMessage(err, 'Não foi possível registar a loja. Tenta novamente.'));
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
@@ -1513,18 +1521,66 @@ export const MerchantRegisterPage: React.FC = () => {
               </div>
             )}
 
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
-              <p className="font-bold text-slate-900 dark:text-white">Resumo do Pedido de Registo</p>
-              <p><strong>Negócio:</strong> {businessName || '—'} ({province})</p>
-              <p><strong>Modalidade:</strong> {OFFER_TYPE_OPTIONS.find((o) => o.value === storeType)?.title}</p>
-              <p>
-                <strong>Plano:</strong>{' '}
-                {planType === 'TRIAL'
-                  ? 'Modo Experimental'
-                  : planType === 'MONTHLY'
-                    ? `Mensal (${formatMZN(platformSettings.monthlyPrice)})`
-                    : `Trimestral (${formatMZN(platformSettings.quarterlyPrice)})`}
+            <div className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-700 dark:text-slate-300 space-y-2.5">
+              <p className="font-bold text-slate-900 dark:text-white text-sm">
+                Resumo do Pedido de Registo
               </p>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Nome
+                  </dt>
+                  <dd className="font-semibold text-slate-900 dark:text-slate-100">
+                    {businessName.trim() || '—'}
+                    {province ? ` (${province}${city.trim() ? ` · ${city.trim()}` : ''})` : ''}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Categoria
+                  </dt>
+                  <dd className="font-semibold text-slate-900 dark:text-slate-100">
+                    {DEFAULT_CATEGORIES.find((c) => c.slug === category)?.name || category}
+                    {isServiceEnabled
+                      ? ` · ${SERVICE_PROFESSIONS.find((p) => p.slug === serviceCategory)?.name || serviceCategory}`
+                      : ''}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Modalidade
+                  </dt>
+                  <dd className="font-semibold text-slate-900 dark:text-slate-100">
+                    {OFFER_TYPE_OPTIONS.find((o) => o.value === storeType)?.title || storeType}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Plano
+                  </dt>
+                  <dd className="font-semibold text-slate-900 dark:text-slate-100">
+                    {planType === 'TRIAL'
+                      ? 'Modo Experimental'
+                      : planType === 'MONTHLY'
+                        ? `Plano Mensal (${platformSettings.monthlyDurationDays} dias)`
+                        : `Plano Trimestral (${platformSettings.quarterlyDurationDays} dias)`}
+                  </dd>
+                </div>
+                <div className="sm:col-span-2 pt-2 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
+                  <dt className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                    Preço:
+                  </dt>
+                  <dd className="font-display text-lg font-bold text-[#0B1F3A] dark:text-orange-400 tabular-nums">
+                    {planType === 'TRIAL'
+                      ? 'Gratuito no período experimental'
+                      : formatMZN(
+                          planType === 'QUARTERLY'
+                            ? platformSettings.quarterlyPrice
+                            : platformSettings.monthlyPrice
+                        )}
+                  </dd>
+                </div>
+              </dl>
             </div>
 
             <div className="flex items-start gap-2.5">
@@ -1565,8 +1621,13 @@ export const MerchantRegisterPage: React.FC = () => {
 
           {currentStep < 3 ? (
             <button
+              key="wizard-continue-btn"
               type="button"
-              onClick={handleNextStep}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                handleNextStep();
+              }}
               className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold transition-colors"
             >
               Continuar
@@ -1574,9 +1635,10 @@ export const MerchantRegisterPage: React.FC = () => {
             </button>
           ) : (
             <button
+              key="wizard-submit-btn"
               type="submit"
               disabled={busy}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold min-h-[48px] transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold min-h-[48px] transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
             >
               {busy
                 ? 'A submeter pedido...'
