@@ -40,6 +40,7 @@ import {
   getSafeMerchantPhone,
 } from '../utils/format';
 import { ProductCard } from '../components/ProductCard';
+import { getDemoProductByIdOrSlug } from '../data/inclucomerceDemo';
 
 type CustomerTab = 'pedidos' | 'favoritos' | 'enderecos' | 'perfil';
 
@@ -111,15 +112,24 @@ export const CustomerAccountPage: React.FC = () => {
 
         const favIds = profile?.favoriteProductIds || [];
         if (favIds.length > 0) {
+          const demoFavs: Product[] = [];
+          const realFavIds: string[] = [];
+          for (const pid of favIds.slice(0, 20)) {
+            const demoProd = getDemoProductByIdOrSlug(pid);
+            if (demoProd) {
+              demoFavs.push(demoProd);
+            } else {
+              realFavIds.push(pid);
+            }
+          }
           const favDocs = await Promise.all(
-            favIds.slice(0, 20).map((pid) => getDoc(doc(db, 'products', pid)))
+            realFavIds.map((pid) => getDoc(doc(db, 'products', pid)).catch(() => null))
           );
           if (active) {
-            setFavoriteProducts(
-              favDocs
-                .filter((d) => d.exists())
-                .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
-            );
+            const realFavs = favDocs
+              .filter((d): d is NonNullable<typeof d> => Boolean(d && d.exists()))
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }));
+            setFavoriteProducts([...realFavs, ...demoFavs]);
           }
         } else {
           setFavoriteProducts([]);
@@ -516,8 +526,16 @@ export const CustomerAccountPage: React.FC = () => {
       {tab === 'favoritos' && (
         <div className="mt-8">
           {favoriteProducts.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-              Ainda não guardaste produtos nos favoritos.
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-3">
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Ainda não guardaste produtos nos favoritos. Toca no ícone de coração num produto para o guardar aqui.
+              </p>
+              <Link
+                to="/"
+                className="inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold hover:opacity-95"
+              >
+                Explorar Produtos
+              </Link>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">

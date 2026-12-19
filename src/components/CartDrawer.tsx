@@ -1,5 +1,5 @@
-import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, Info, Minus, Plus, ShoppingBag, Store, Trash2, X } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { formatMZN, isSafeImageUrl } from '../utils/format';
@@ -15,12 +15,32 @@ export const CartDrawer: React.FC = () => {
     setDrawerOpen,
   } = useCart();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [location.pathname, location.search, setDrawerOpen]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen, setDrawerOpen]);
 
   if (!drawerOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-[2px]">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 h-full flex flex-col shadow-2xl border-l border-transparent dark:border-slate-800">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-[2px]"
+      onClick={() => setDrawerOpen(false)}
+    >
+      <div
+        className="w-full max-w-md bg-white dark:bg-slate-900 h-full flex flex-col shadow-2xl border-l border-transparent dark:border-slate-800"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <ShoppingBag className="w-5 h-5 text-[#0B1F3A] dark:text-orange-400" />
@@ -165,8 +185,8 @@ export const CartDrawer: React.FC = () => {
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm text-slate-600 dark:text-slate-300">
                 Total em produtos ({groupedByStore.length}{' '}
-                {groupedByStore.length === 1 ? 'loja' : 'lojas'}):
-              </span>
+                {groupedByStore.length === 1 ? 'loja' : 'lojas'}):{' '}
+              </span>{' '}
               <span className="text-lg font-display font-bold text-[#0B1F3A] dark:text-white tabular-nums shrink-0">
                 {formatMZN(totalAmount)}
               </span>

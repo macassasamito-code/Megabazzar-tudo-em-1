@@ -255,9 +255,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const ensureGoogleProfileSynced = useCallback(
     async (user: FirebaseUser, intendedRole: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER') => {
       if (!user.emailVerified) return;
-      const adminFlag = await resolveAdminFlag(user);
-      setIsAdmin(adminFlag);
+      setLoading(true);
       try {
+        const adminFlag = await resolveAdminFlag(user);
+        setIsAdmin(adminFlag);
         const synced = await syncUserDocument(user, adminFlag, intendedRole);
         setProfile(synced);
         if (adminFlag) {
@@ -267,9 +268,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await refreshMerchantStore();
       } catch (error) {
         console.warn('Google profile sync notice:', error);
-        setProfile((prev) => prev || buildFallbackProfile(user, adminFlag, intendedRole));
+        setProfile((prev) => prev || buildFallbackProfile(user, false, intendedRole));
       } finally {
         setFirebaseUser(user);
+        setLoading(false);
       }
     },
     [buildFallbackProfile, refreshMerchantStore, refreshSettings, resolveAdminFlag, syncUserDocument]
@@ -318,6 +320,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
+      setLoading(true);
+      setMerchantStore(null);
+      setMerchantSubscription(null);
       try {
         const adminFlag = await resolveAdminFlag(user);
         setIsAdmin(adminFlag);

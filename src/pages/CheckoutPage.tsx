@@ -849,17 +849,18 @@ export const CheckoutPage: React.FC = () => {
                           <strong className="text-slate-700 dark:text-slate-200">
                             {formatMZN(storeTotal)}
                           </strong>{' '}
-                          directamente para o comerciante ou experimente o fluxo passo a passo no
-                          simulador de pagamento.
+                          directamente para o comerciante e registe abaixo a referência de confirmação.
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => setSimulatorStoreId(group.storeId)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1F3A] hover:bg-[#112C52] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs font-semibold whitespace-nowrap shrink-0 min-h-[44px] transition-colors"
-                        >
-                          <Smartphone className="w-3.5 h-3.5" />
-                          Simular {st.paymentMethod}
-                        </button>
+                        {import.meta.env.DEV && isDemoStoreSlug(group.storeId) && (
+                          <button
+                            type="button"
+                            onClick={() => setSimulatorStoreId(group.storeId)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1F3A] hover:bg-[#112C52] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs font-semibold whitespace-nowrap shrink-0 min-h-[44px] transition-colors"
+                          >
+                            <Smartphone className="w-3.5 h-3.5" />
+                            Simular {st.paymentMethod}
+                          </button>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -917,7 +918,7 @@ export const CheckoutPage: React.FC = () => {
                         <span className="truncate pr-2">
                           {item.quantity}x {item.productName}
                           {item.variation ? ` (${item.variation})` : ''}
-                        </span>
+                        </span>{' '}
                         <span className="font-mono tabular-nums shrink-0">
                           {formatMZN(item.unitPrice * item.quantity)}
                         </span>
@@ -926,9 +927,9 @@ export const CheckoutPage: React.FC = () => {
                     <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400">
                       <span>
                         {st?.deliveryMethod === 'LOCAL_DELIVERY'
-                          ? 'Entrega local'
-                          : 'Levantamento na loja (Gratuito)'}
-                      </span>
+                          ? 'Entrega local:'
+                          : 'Levantamento na loja:'}
+                      </span>{' '}
                       <span className="font-mono tabular-nums">
                         {fee > 0 ? formatMZN(fee) : 'Gratuito'}
                       </span>
@@ -940,20 +941,20 @@ export const CheckoutPage: React.FC = () => {
 
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
-                <span>Subtotal dos produtos</span>
+                <span>Subtotal dos produtos:</span>{' '}
                 <span className="font-mono font-medium tabular-nums">
                   {formatMZN(productsSubtotal)}
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
-                <span>Taxa de entrega</span>
+                <span>Taxa de entrega:</span>{' '}
                 <span className="font-mono font-medium tabular-nums">
                   {totalDeliveryFee > 0 ? formatMZN(totalDeliveryFee) : 'Gratuito'}
                 </span>
               </div>
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
                 <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                  Total Geral:
+                  Total Geral:{' '}
                 </span>{' '}
                 <span className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 tabular-nums shrink-0">
                   {formatMZN(grandTotal)}

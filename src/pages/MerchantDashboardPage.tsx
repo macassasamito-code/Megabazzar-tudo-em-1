@@ -1885,15 +1885,15 @@ export const MerchantDashboardPage: React.FC = () => {
                   {/* Totals Breakdown with Delivery Fee on separate line */}
                   <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4 space-y-2 text-sm">
                     <div className="flex items-center justify-between gap-3 text-slate-600 dark:text-slate-300">
-                      <span>Subtotal</span>
+                      <span>Subtotal:{' '}</span>{' '}
                       <span className="font-mono tabular-nums">{formatMZN(selectedOrder.subtotal)}</span>
                     </div>
                     <div className="flex items-center justify-between gap-3 text-slate-600 dark:text-slate-300">
-                      <span>Taxa de entrega</span>
+                      <span>Taxa de entrega:{' '}</span>{' '}
                       <span className="font-mono tabular-nums">{formatMZN(selectedOrder.deliveryFee)}</span>
                     </div>
                     <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-700 font-bold text-[#0B1F3A] dark:text-slate-100">
-                      <span>Total Geral:</span>
+                      <span>Total Geral:{' '}</span>{' '}
                       <span className="font-mono text-base tabular-nums">{formatMZN(selectedOrder.total)}</span>
                     </div>
                   </div>

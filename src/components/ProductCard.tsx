@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BookOpen, Check, Heart, Package, ShoppingCart } from 'lucide-react';
 import type { Product } from '../types/megabazzar';
 import { formatMZN, getProductSlugOrId, isSafeImageUrl } from '../utils/format';
@@ -15,6 +15,8 @@ interface ProductCardProps {
 export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName }) => {
   const { addToCart } = useCart();
   const { firebaseUser, profile, toggleFavoriteProduct } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [justAdded, setJustAdded] = useState(false);
 
   const hasDiscount =
@@ -64,20 +66,26 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
           )}
         </Link>
 
-        {firebaseUser && !isDemo && (
-          <button
-            type="button"
-            onClick={() => void toggleFavoriteProduct(product.id)}
-            aria-label={isFav ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
-            className="absolute top-2 right-2 sm:top-3 sm:right-3 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/90 dark:bg-slate-900/90 hover:bg-white dark:hover:bg-slate-800 flex items-center justify-center shadow-sm transition-colors"
-          >
-            <Heart
-              className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
-                isFav ? 'fill-orange-500 text-orange-500' : 'text-slate-600 dark:text-slate-300'
-              }`}
-            />
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            if (!firebaseUser) {
+              navigate(`/entrar?redirect=${encodeURIComponent(location.pathname + location.search)}`);
+              return;
+            }
+            void toggleFavoriteProduct(product.id);
+          }}
+          aria-label={isFav ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
+          aria-pressed={isFav}
+          title={firebaseUser ? (isFav ? 'Remover dos favoritos' : 'Guardar nos favoritos') : 'Entrar para guardar nos favoritos'}
+          className="absolute top-2 right-2 sm:top-3 sm:right-3 w-10 h-10 rounded-full bg-white/95 dark:bg-slate-900/95 hover:bg-white dark:hover:bg-slate-800 flex items-center justify-center shadow-sm border border-slate-200/70 dark:border-slate-700/70 transition-colors"
+        >
+          <Heart
+            className={`w-4 h-4 ${
+              isFav ? 'fill-orange-500 text-orange-500' : 'text-slate-600 dark:text-slate-300'
+            }`}
+          />
+        </button>
       </div>
 
       <div className="p-2.5 sm:p-4 flex-1 flex flex-col">

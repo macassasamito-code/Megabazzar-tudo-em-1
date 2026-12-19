@@ -107,7 +107,7 @@ export const Navbar: React.FC = () => {
           >
             Painel Exemplo
           </Link>
-          {isAdmin && (
+          {!authLoading && firebaseUser && isAdmin && (
             <Link
               to="/admin"
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
@@ -119,7 +119,7 @@ export const Navbar: React.FC = () => {
               Administração
             </Link>
           )}
-          {!isAdmin && (isMerchant || Boolean(merchantStore)) && (
+          {!authLoading && firebaseUser && !isAdmin && (isMerchant || Boolean(merchantStore)) && (
             <Link
               to="/painel"
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
@@ -179,6 +179,7 @@ export const Navbar: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  setDrawerOpen(false);
                   setNotifOpen((v) => !v);
                   setAccountOpen(false);
                 }}
@@ -255,6 +256,7 @@ export const Navbar: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  setDrawerOpen(false);
                   setAccountOpen((v) => !v);
                   setNotifOpen(false);
                 }}
@@ -336,7 +338,10 @@ export const Navbar: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setMobileOpen((v) => !v)}
+            onClick={() => {
+              setDrawerOpen(false);
+              setMobileOpen((v) => !v);
+            }}
             aria-label="Menu"
             aria-expanded={mobileOpen}
             className="md:hidden inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-slate-100 hover:bg-white/10"
