@@ -241,6 +241,8 @@ export const MerchantDashboardPage: React.FC = () => {
   const [sLogo, setSLogo] = useState('');
   const [sBanner, setSBanner] = useState('');
   const [uploadingProductImage, setUploadingProductImage] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
 
   const loadMerchantData = useCallback(async () => {
     if (!firebaseUser || !merchantStore) {
@@ -2431,22 +2433,30 @@ export const MerchantDashboardPage: React.FC = () => {
                         className="w-14 h-14 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
                       />
                     )}
-                    <label htmlFor="store-logo-upload" className="inline-flex items-center min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer">
-                      Carregar Logo
+                    <label
+                      htmlFor="store-logo-upload"
+                      className={`inline-flex items-center min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold ${uploadingLogo ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
+                    >
+                      {uploadingLogo ? 'A carregar...' : 'Carregar Logo'}
                       <input
                         id="store-logo-upload"
                         type="file"
                         accept="image/*"
+                        disabled={uploadingLogo}
                         className="hidden"
                         onChange={async (e) => {
                           const f = e.target.files?.[0];
                           e.target.value = '';
                           if (!f) return;
+                          setUploadingLogo(true);
                           try {
                             const url = await uploadStoreMediaToStorage(merchantStore.slug, 'logo', f);
                             setSLogo(url);
+                            notify('Logótipo carregado. Clique em "Guardar Definições" para aplicar.');
                           } catch (err) {
                             notify(err instanceof Error ? err.message : 'Erro ao enviar o logótipo.');
+                          } finally {
+                            setUploadingLogo(false);
                           }
                         }}
                       />
@@ -2468,22 +2478,30 @@ export const MerchantDashboardPage: React.FC = () => {
                         className="w-24 h-14 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
                       />
                     )}
-                    <label htmlFor="store-banner-upload" className="inline-flex items-center min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer">
-                      Carregar Capa
+                    <label
+                      htmlFor="store-banner-upload"
+                      className={`inline-flex items-center min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold ${uploadingBanner ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
+                    >
+                      {uploadingBanner ? 'A carregar...' : 'Carregar Capa'}
                       <input
                         id="store-banner-upload"
                         type="file"
                         accept="image/*"
+                        disabled={uploadingBanner}
                         className="hidden"
                         onChange={async (e) => {
                           const f = e.target.files?.[0];
                           e.target.value = '';
                           if (!f) return;
+                          setUploadingBanner(true);
                           try {
                             const url = await uploadStoreMediaToStorage(merchantStore.slug, 'banner', f);
                             setSBanner(url);
+                            notify('Capa carregada. Clique em "Guardar Definições" para aplicar.');
                           } catch (err) {
                             notify(err instanceof Error ? err.message : 'Erro ao enviar a capa.');
+                          } finally {
+                            setUploadingBanner(false);
                           }
                         }}
                       />
