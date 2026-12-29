@@ -257,19 +257,21 @@ export async function uploadStoreMediaToStorage(
 }
 
 /**
- * Uploads a new service portfolio photo to Firebase Storage,
+ * Uploads a new service portfolio photo to Firebase Storage (1200px max, JPEG q=0.7),
  * falling back cleanly to a size-capped compressed JPEG data URL if Storage is unavailable.
  */
 export async function uploadPortfolioImageToStorage(
   storeSlug: string,
-  file: File
+  file: File,
+  options?: { fallbackMaxChars?: number }
 ): Promise<string> {
   return uploadCompressedImage({
     storageFolder: `portfolio/${sanitizePathSegment(storeSlug)}`,
     file,
-    maxWidth: 900,
-    quality: 0.76,
-    // Strictly below firestore.rules limit: imageUrl <= 300000
-    fallbackMaxChars: 285000,
+    maxWidth: 1200,
+    quality: 0.7,
+    // Keeps up to 8 inline images safely under Firestore's 1 MB document limit
+    // when Firebase Storage is unavailable.
+    fallbackMaxChars: options?.fallbackMaxChars ?? 110000,
   });
 }

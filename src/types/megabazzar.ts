@@ -138,6 +138,16 @@ export interface Product {
   updatedAt?: Timestamp;
 }
 
+export interface PortfolioSocialLinks {
+  facebook?: string;
+  instagram?: string;
+  tiktok?: string;
+  youtube?: string;
+  linkedin?: string;
+  whatsapp?: string;
+  website?: string;
+}
+
 export interface ServicePortfolioItem {
   id: string;
   storeId: string;
@@ -148,6 +158,8 @@ export interface ServicePortfolioItem {
   title: string;
   description?: string;
   imageUrl: string;
+  imageUrls?: string[];
+  socialLinks?: PortfolioSocialLinks;
   location?: string;
   isActive: boolean;
   createdAt?: Timestamp;

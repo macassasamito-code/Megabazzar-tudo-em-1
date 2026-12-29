@@ -31,6 +31,7 @@ import {
   type OrderPaymentMethod,
   type OrderPaymentStatus,
   type PlatformSettings,
+  type PortfolioSocialLinks,
   type Product,
   type ProductFormatType,
   type ServicePortfolioItem,
@@ -1233,38 +1234,95 @@ export async function saveProduct(
 export async function savePortfolioItem(
   store: Store,
   input: {
+    id?: string;
     title: string;
     description?: string;
     serviceCategory: string;
-    imageUrl: string;
+    imageUrl?: string;
+    imageUrls?: string[];
+    socialLinks?: PortfolioSocialLinks;
     location?: string;
   }
 ): Promise<string> {
   const user = auth.currentUser;
   if (!user) throw new Error('Sessão necessária.');
-  if (!input.imageUrl.trim()) {
-    throw new Error('Carregue uma foto do trabalho realizado.');
+
+  const rawImages = Array.isArray(input.imageUrls) && input.imageUrls.length > 0
+    ? input.imageUrls
+    : input.imageUrl
+      ? [input.imageUrl]
+      : [];
+  const cleanImages = rawImages
+    .map((u) => (typeof u === 'string' ? u.trim() : ''))
+    .filter((u) => u && isSafeImageUrl(u))
+    .slice(0, 8);
+
+  if (cleanImages.length === 0) {
+    throw new Error('Carregue pelo menos uma foto do trabalho realizado.');
   }
 
-  const itemId = `port_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const coverImage = cleanImages[0];
+  if (coverImage.length > 300000) {
+    throw new Error('A imagem de capa é demasiado grande. Remove ou escolhe uma imagem menor.');
+  }
+
+  const totalImageChars = cleanImages.reduce((sum, u) => sum + u.length, 0);
+  if (totalImageChars > 900000) {
+    throw new Error(
+      'O total das imagens ultrapassa o limite de 1 MB. Remove uma imagem ou usa fotos mais leves.'
+    );
+  }
+
+  const cleanSocialLinks: PortfolioSocialLinks = {};
+  if (input.socialLinks) {
+    const allowedKeys: Array<keyof PortfolioSocialLinks> = [
+      'facebook',
+      'instagram',
+      'tiktok',
+      'youtube',
+      'linkedin',
+      'whatsapp',
+      'website',
+    ];
+    for (const key of allowedKeys) {
+      const val = input.socialLinks[key];
+      if (typeof val === 'string' && val.startsWith('https://')) {
+        const limitLen = key === 'whatsapp' ? 120 : 300;
+        cleanSocialLinks[key] = val.slice(0, limitLen);
+      }
+    }
+  }
+
+  const isUpdate = Boolean(input.id);
+  const itemId = input.id || `port_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const path = `service_portfolio/${itemId}`;
+  const mutableFields = {
+    serviceCategory: (input.serviceCategory || store.serviceCategory || 'outros-servicos').slice(0, 80),
+    title: input.title.trim().slice(0, 140),
+    description: (input.description || '').trim().slice(0, 600),
+    imageUrl: coverImage,
+    imageUrls: cleanImages,
+    socialLinks: cleanSocialLinks,
+    location: (input.location || `${store.province} · ${store.city || store.location}`).trim().slice(0, 120),
+    isActive: true,
+  };
+
   try {
-    await setDoc(doc(db, 'service_portfolio', itemId), {
-      storeId: store.slug,
-      storeSlug: store.slug,
-      storeName: store.name.slice(0, 100),
-      ownerId: user.uid,
-      serviceCategory: (input.serviceCategory || store.serviceCategory || 'outros-servicos').slice(0, 80),
-      title: input.title.trim().slice(0, 140),
-      description: (input.description || '').trim().slice(0, 600),
-      imageUrl: input.imageUrl.slice(0, 300000),
-      location: (input.location || `${store.province} · ${store.city || store.location}`).trim().slice(0, 120),
-      isActive: true,
-      createdAt: serverTimestamp(),
-    });
+    if (isUpdate) {
+      await updateDoc(doc(db, 'service_portfolio', itemId), mutableFields);
+    } else {
+      await setDoc(doc(db, 'service_portfolio', itemId), {
+        storeId: store.slug,
+        storeSlug: store.slug,
+        storeName: store.name.slice(0, 100),
+        ownerId: user.uid,
+        ...mutableFields,
+        createdAt: serverTimestamp(),
+      });
+    }
     return itemId;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 

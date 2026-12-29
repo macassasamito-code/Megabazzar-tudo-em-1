@@ -13,6 +13,7 @@ import {
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   BarChart3,
   BookOpen,
   Camera,
@@ -36,6 +37,7 @@ import {
   Trash2,
   Wallet,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   Bar,
@@ -81,6 +83,7 @@ import {
   type OrderItem,
   type OrderPaymentStatus,
   type PaymentRecord,
+  type PortfolioSocialLinks,
   type Product,
   type ProductFormatType,
   type ServicePortfolioItem,
@@ -103,6 +106,15 @@ import {
   validateStoreDescription,
 } from '../utils/format';
 import { SubscriptionPaymentForm } from '../components/SubscriptionPaymentForm';
+import { PortfolioSocialIcons } from '../components/PortfolioSocialIcons';
+import {
+  EMPTY_PORTFOLIO_SOCIAL_DRAFT,
+  MAX_PORTFOLIO_IMAGES,
+  getPortfolioImages,
+  portfolioSocialLinksToDraft,
+  validatePortfolioSocialDraft,
+  type PortfolioSocialDraft,
+} from '../utils/portfolio';
 
 type MerchantTab =
   | 'resumo'
@@ -203,12 +215,20 @@ export const MerchantDashboardPage: React.FC = () => {
   const [confirmDeleteProductId, setConfirmDeleteProductId] = useState<string | null>(null);
 
   // Service portfolio state
+  const [editingPortfolioId, setEditingPortfolioId] = useState<string | null>(null);
   const [portTitle, setPortTitle] = useState('');
   const [portCategory, setPortCategory] = useState<string>(SERVICE_PROFESSIONS[0].slug);
   const [portLocation, setPortLocation] = useState('');
   const [portDesc, setPortDesc] = useState('');
-  const [portImage, setPortImage] = useState('');
+  const [portImages, setPortImages] = useState<string[]>([]);
+  const [portImageError, setPortImageError] = useState<string | null>(null);
+  const [uploadingPortfolioImage, setUploadingPortfolioImage] = useState(false);
+  const [portSocials, setPortSocials] = useState<PortfolioSocialDraft>(EMPTY_PORTFOLIO_SOCIAL_DRAFT);
+  const [portSocialErrors, setPortSocialErrors] = useState<
+    Partial<Record<keyof PortfolioSocialLinks, string>>
+  >({});
   const [savingPortfolio, setSavingPortfolio] = useState(false);
+  const portfolioFormRef = useRef<HTMLFormElement | null>(null);
 
   // Payment Account state
   const [mpesaNumber, setMpesaNumber] = useState('');
@@ -673,40 +693,156 @@ export const MerchantDashboardPage: React.FC = () => {
     }
   };
 
+  const resetPortfolioForm = () => {
+    setEditingPortfolioId(null);
+    setPortTitle('');
+    setPortCategory(merchantStore.serviceCategory || SERVICE_PROFESSIONS[0].slug);
+    setPortLocation('');
+    setPortDesc('');
+    setPortImages([]);
+    setPortImageError(null);
+    setPortSocials(EMPTY_PORTFOLIO_SOCIAL_DRAFT);
+    setPortSocialErrors({});
+  };
+
+  const handleEditPortfolioItem = (item: ServicePortfolioItem) => {
+    setEditingPortfolioId(item.id);
+    setPortTitle(item.title || '');
+    setPortCategory(item.serviceCategory || SERVICE_PROFESSIONS[0].slug);
+    setPortLocation(item.location || '');
+    setPortDesc(item.description || '');
+    setPortImages(getPortfolioImages(item));
+    setPortImageError(null);
+    setPortSocials(portfolioSocialLinksToDraft(item.socialLinks));
+    setPortSocialErrors({});
+    setTimeout(() => {
+      portfolioFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
   const handleUploadPortfolioImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const fileList = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
-    try {
-      const downloadUrl = await uploadPortfolioImageToStorage(merchantStore.slug, file);
-      setPortImage(downloadUrl);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Erro ao carregar foto do portfólio.');
+    if (fileList.length === 0) return;
+
+    setPortImageError(null);
+    const remainingSlots = MAX_PORTFOLIO_IMAGES - portImages.length;
+    if (remainingSlots <= 0) {
+      const msg = `Limite máximo de ${MAX_PORTFOLIO_IMAGES} imagens por portfólio atingido.`;
+      setPortImageError(msg);
+      notify(msg);
+      return;
     }
+
+    const filesToProcess = fileList.slice(0, remainingSlots);
+    const skippedCount = fileList.length - filesToProcess.length;
+    const projectedTotal = portImages.length + filesToProcess.length;
+    // Dynamic inline cap guarantees up to 8 images stay under Firestore's 1 MB doc limit
+    // when Firebase Storage is unavailable (HTTP 404). Ignored when Storage URL is returned.
+    const fallbackMaxChars = Math.max(
+      85000,
+      Math.min(240000, Math.floor(860000 / Math.max(1, projectedTotal)))
+    );
+
+    setUploadingPortfolioImage(true);
+    try {
+      const uploaded: string[] = [];
+      for (const file of filesToProcess) {
+        const downloadUrl = await uploadPortfolioImageToStorage(merchantStore.slug, file, {
+          fallbackMaxChars,
+        });
+        uploaded.push(downloadUrl);
+      }
+      setPortImages((prev) => [...prev, ...uploaded].slice(0, MAX_PORTFOLIO_IMAGES));
+
+      if (skippedCount > 0) {
+        const msg = `Apenas ${filesToProcess.length} ${filesToProcess.length === 1 ? 'imagem foi adicionada' : 'imagens foram adicionadas'}. O limite máximo é de ${MAX_PORTFOLIO_IMAGES} imagens por portfólio.`;
+        setPortImageError(msg);
+        notify(msg);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao carregar foto do portfólio.';
+      setPortImageError(msg);
+      notify(msg);
+    } finally {
+      setUploadingPortfolioImage(false);
+    }
+  };
+
+  const handleRemovePortfolioImage = (index: number) => {
+    setPortImages((prev) => prev.filter((_, idx) => idx !== index));
+    setPortImageError(null);
+  };
+
+  const handleMovePortfolioImage = (index: number, direction: -1 | 1) => {
+    setPortImages((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  };
+
+  const handleSetPortfolioCover = (index: number) => {
+    if (index <= 0) return;
+    setPortImages((prev) => {
+      if (index >= prev.length) return prev;
+      const next = [...prev];
+      const [selected] = next.splice(index, 1);
+      next.unshift(selected);
+      return next;
+    });
   };
 
   const handleSavePortfolioItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!portImage) {
-      notify('Carrega uma foto do trabalho realizado antes de publicar.');
+    setPortImageError(null);
+
+    if (portImages.length === 0) {
+      const msg = 'Carrega pelo menos uma foto do trabalho realizado antes de gravar.';
+      setPortImageError(msg);
+      notify(msg);
       return;
     }
+
+    if (portImages.length > MAX_PORTFOLIO_IMAGES) {
+      const msg = `Limite máximo de ${MAX_PORTFOLIO_IMAGES} imagens por portfólio atingido.`;
+      setPortImageError(msg);
+      notify(msg);
+      return;
+    }
+
+    const socialCheck = validatePortfolioSocialDraft(portSocials);
+    setPortSocialErrors(socialCheck.errors);
+    if (socialCheck.hasErrors) {
+      notify('Corrige os links das Redes Sociais antes de gravar.');
+      return;
+    }
+
     setSavingPortfolio(true);
     try {
       await savePortfolioItem(merchantStore, {
+        id: editingPortfolioId || undefined,
         title: portTitle,
         description: portDesc,
         serviceCategory: portCategory,
-        imageUrl: portImage,
+        imageUrl: portImages[0],
+        imageUrls: portImages,
+        socialLinks: socialCheck.socialLinks,
         location: portLocation,
       });
-      setPortTitle('');
-      setPortDesc('');
-      setPortImage('');
+      const wasEditing = Boolean(editingPortfolioId);
+      resetPortfolioForm();
       await loadMerchantData();
-      notify('Foto publicada no teu Portfólio de Serviços.');
+      notify(
+        wasEditing
+          ? 'Portfólio actualizado com sucesso.'
+          : 'Trabalho publicado no teu Portfólio de Serviços.'
+      );
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Erro ao publicar foto no portfólio.');
+      notify(err instanceof Error ? err.message : 'Erro ao gravar portfólio.');
     } finally {
       setSavingPortfolio(false);
     }
@@ -714,8 +850,11 @@ export const MerchantDashboardPage: React.FC = () => {
 
   const handleDeletePortfolioItem = async (itemId: string) => {
     await deletePortfolioItem(itemId);
+    if (editingPortfolioId === itemId) {
+      resetPortfolioForm();
+    }
     setPortfolioItems((prev) => prev.filter((item) => item.id !== itemId));
-    notify('Foto removida do portfólio.');
+    notify('Trabalho removido do portfólio.');
   };
 
   const handleSavePaymentAccount = async (e: React.FormEvent) => {
@@ -1641,19 +1780,34 @@ export const MerchantDashboardPage: React.FC = () => {
                   Portfólio de Serviços
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                  Partilha fotografias reais dos trabalhos realizados (jardinagem, carpintaria,
-                  canalização, obras, limpeza, arquitectura, etc.). As imagens aparecem na tua
-                  vitrine e na aba pública <strong>Serviços</strong> do MEGABAZZAR.
+                  Partilha até {MAX_PORTFOLIO_IMAGES} fotografias por trabalho e adiciona as tuas
+                  redes sociais opcionais. As imagens aparecem na tua vitrine e na aba pública{' '}
+                  <strong>Serviços</strong> do MEGABAZZAR.
                 </p>
               </div>
 
               <form
+                ref={portfolioFormRef}
                 onSubmit={handleSavePortfolioItem}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4"
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5"
               >
-                <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                  Publicar Foto de Trabalho Realizado
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                    {editingPortfolioId
+                      ? 'Editar Trabalho do Portfólio'
+                      : 'Publicar Trabalho Realizado'}
+                  </h3>
+                  {editingPortfolioId && (
+                    <button
+                      type="button"
+                      onClick={resetPortfolioForm}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Cancelar edição
+                    </button>
+                  )}
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -1687,7 +1841,7 @@ export const MerchantDashboardPage: React.FC = () => {
                       ))}
                     </select>
                   </div>
-                  <div>
+                  <div className="sm:col-span-2">
                     <label htmlFor="portfolio-location" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Local do Serviço
                     </label>
@@ -1700,31 +1854,134 @@ export const MerchantDashboardPage: React.FC = () => {
                       className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
                     />
                   </div>
-                  <div>
-                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Fotografia do Trabalho *
-                    </span>
-                    <div className="flex items-center gap-3">
-                      {isSafeImageUrl(portImage) && (
-                        <img
-                          src={portImage}
-                          alt="Pré-visualização"
-                          className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                        />
-                      )}
-                      <label htmlFor="portfolio-image-upload" className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer">
-                        <ImagePlus className="w-4 h-4" />
-                        {portImage ? 'Trocar Fotografia' : 'Carregar Fotografia'}
-                        <input
-                          id="portfolio-image-upload"
-                          type="file"
-                          accept="image/*"
-                          onChange={handleUploadPortfolioImage}
-                          className="hidden"
-                        />
-                      </label>
+                </div>
+
+                {/* Images section (up to 8, reorderable, first is cover) */}
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        Imagens do Portfólio *{' '}
+                        <span
+                          className={`ml-1.5 font-mono tabular-nums ${
+                            portImages.length >= MAX_PORTFOLIO_IMAGES
+                              ? 'text-orange-600 dark:text-orange-400'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {portImages.length}/{MAX_PORTFOLIO_IMAGES}
+                        </span>
+                      </span>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        A primeira imagem é a capa. Usa as setas para reordenar ou o botão para remover.
+                      </p>
                     </div>
+
+                    <label
+                      htmlFor="portfolio-image-upload"
+                      className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold ${
+                        uploadingPortfolioImage
+                          ? 'opacity-60 cursor-wait'
+                          : portImages.length >= MAX_PORTFOLIO_IMAGES
+                            ? 'opacity-50 cursor-not-allowed'
+                            : 'hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer'
+                      }`}
+                    >
+                      <ImagePlus className="w-4 h-4" />
+                      {uploadingPortfolioImage
+                        ? 'A comprimir...'
+                        : portImages.length >= MAX_PORTFOLIO_IMAGES
+                          ? 'Limite atingido (8/8)'
+                          : 'Adicionar Imagens'}
+                      <input
+                        id="portfolio-image-upload"
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={uploadingPortfolioImage || portImages.length >= MAX_PORTFOLIO_IMAGES}
+                        onChange={handleUploadPortfolioImage}
+                        className="hidden"
+                      />
+                    </label>
                   </div>
+
+                  {portImageError && (
+                    <p className="text-xs font-medium text-red-600 dark:text-red-400">
+                      {portImageError}
+                    </p>
+                  )}
+
+                  {portImages.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                      {portImages.map((imgUrl, idx) => (
+                        <div
+                          key={`${idx}-${imgUrl.slice(-18)}`}
+                          className={`relative rounded-xl overflow-hidden border bg-white dark:bg-slate-900 ${
+                            idx === 0
+                              ? 'border-orange-500 ring-2 ring-orange-500/20'
+                              : 'border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          <div className="aspect-[4/3] bg-slate-100 dark:bg-slate-800 relative">
+                            <img
+                              src={imgUrl}
+                              alt={`Imagem ${idx + 1} do portfólio`}
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
+                            {idx === 0 && (
+                              <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-orange-500 text-white text-[10px] font-bold">
+                                Capa
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleRemovePortfolioImage(idx)}
+                              aria-label={`Remover imagem ${idx + 1}`}
+                              className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/70 hover:bg-red-600 text-white flex items-center justify-center transition-colors"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-1 p-1.5 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => handleMovePortfolioImage(idx, -1)}
+                                aria-label="Mover para a esquerda"
+                                className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                              >
+                                <ArrowLeft className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === portImages.length - 1}
+                                onClick={() => handleMovePortfolioImage(idx, 1)}
+                                aria-label="Mover para a direita"
+                                className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                              >
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            {idx > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSetPortfolioCover(idx)}
+                                className="text-[10px] font-semibold text-orange-600 dark:text-orange-400 hover:underline px-1"
+                              >
+                                Capa
+                              </button>
+                            ) : (
+                              <span className="text-[10px] font-mono text-slate-400 px-1">1.ª</span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1741,14 +1998,92 @@ export const MerchantDashboardPage: React.FC = () => {
                   />
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={savingPortfolio}
-                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold disabled:opacity-50"
-                >
-                  <Camera className="w-4 h-4" />
-                  {savingPortfolio ? 'A publicar...' : 'Publicar no Portfólio'}
-                </button>
+                {/* Social links section (all optional) */}
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      Redes Sociais (opcional)
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Insere links começando por <code>https://</code>. No WhatsApp coloca apenas o
+                      número (ex.: 84 123 4567) — o link wa.me com indicativo 258 é criado automaticamente.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {(
+                      [
+                        { key: 'facebook', label: 'Facebook', placeholder: 'https://facebook.com/tua-pagina', type: 'url' },
+                        { key: 'instagram', label: 'Instagram', placeholder: 'https://instagram.com/teu-perfil', type: 'url' },
+                        { key: 'tiktok', label: 'TikTok', placeholder: 'https://tiktok.com/@teu-perfil', type: 'url' },
+                        { key: 'youtube', label: 'YouTube', placeholder: 'https://youtube.com/@teu-canal', type: 'url' },
+                        { key: 'linkedin', label: 'LinkedIn', placeholder: 'https://linkedin.com/in/teu-perfil', type: 'url' },
+                        { key: 'whatsapp', label: 'WhatsApp (só número)', placeholder: '84 123 4567', type: 'tel' },
+                        { key: 'website', label: 'Site', placeholder: 'https://teusite.co.mz', type: 'url' },
+                      ] as const
+                    ).map((field) => (
+                      <div key={field.key} className={field.key === 'website' ? 'sm:col-span-2' : ''}>
+                        <label
+                          htmlFor={`portfolio-social-${field.key}`}
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          {field.label}
+                        </label>
+                        <input
+                          id={`portfolio-social-${field.key}`}
+                          type={field.type}
+                          value={portSocials[field.key]}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPortSocials((prev) => ({ ...prev, [field.key]: val }));
+                            if (portSocialErrors[field.key]) {
+                              setPortSocialErrors((prev) => {
+                                const next = { ...prev };
+                                delete next[field.key];
+                                return next;
+                              });
+                            }
+                          }}
+                          placeholder={field.placeholder}
+                          className={`w-full min-h-[42px] px-3 py-2 rounded-lg border text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
+                            portSocialErrors[field.key]
+                              ? 'border-red-500'
+                              : 'border-slate-300 dark:border-slate-700'
+                          }`}
+                        />
+                        {portSocialErrors[field.key] && (
+                          <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                            {portSocialErrors[field.key]}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={savingPortfolio || uploadingPortfolioImage}
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold disabled:opacity-50"
+                  >
+                    <Camera className="w-4 h-4" />
+                    {savingPortfolio
+                      ? 'A gravar...'
+                      : editingPortfolioId
+                        ? 'Guardar Alterações'
+                        : 'Publicar no Portfólio'}
+                  </button>
+                  {editingPortfolioId && (
+                    <button
+                      type="button"
+                      onClick={resetPortfolioForm}
+                      className="inline-flex items-center justify-center min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      Cancelar
+                    </button>
+                  )}
+                </div>
               </form>
 
               {portfolioItems.length === 0 ? (
@@ -1759,60 +2094,83 @@ export const MerchantDashboardPage: React.FC = () => {
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                     Clientes confiam muito mais quando podem ver trabalhos reais que já fizeste.
-                    Carrega a primeira fotografia acima.
+                    Carrega as primeiras fotografias acima.
                   </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {portfolioItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col"
-                    >
-                      <div className="aspect-[4/3] bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                        {isSafeImageUrl(item.imageUrl) ? (
-                          <img
-                            src={item.imageUrl}
-                            alt={item.title}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-slate-300 dark:text-slate-600">
-                            <Camera className="w-8 h-8" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                        <div>
-                          <p className="text-[11px] font-semibold text-orange-600 dark:text-orange-400">
-                            {getServiceProfessionName(item.serviceCategory)}
-                          </p>
-                          <h4 className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100 line-clamp-2">
-                            {item.title}
-                          </h4>
-                          {item.description && (
-                            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
-                              {item.description}
-                            </p>
+                  {portfolioItems.map((item) => {
+                    const itemImages = getPortfolioImages(item);
+                    const cover = itemImages[0] || '';
+                    return (
+                      <div
+                        key={item.id}
+                        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col"
+                      >
+                        <div className="aspect-[4/3] bg-slate-100 dark:bg-slate-800 overflow-hidden relative">
+                          {cover ? (
+                            <img
+                              src={cover}
+                              alt={item.title}
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-slate-300 dark:text-slate-600">
+                              <Camera className="w-8 h-8" />
+                            </div>
+                          )}
+                          {itemImages.length > 1 && (
+                            <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/70 text-white text-[11px] font-semibold tabular-nums">
+                              {itemImages.length} fotos
+                            </span>
                           )}
                         </div>
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                          <span className="inline-flex items-center gap-1 truncate">
-                            <MapPin className="w-3.5 h-3.5 shrink-0" />
-                            {item.location || merchantStore.province}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeletePortfolioItem(item.id)}
-                            className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400"
-                            aria-label="Apagar foto do portfólio"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                        <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-semibold text-orange-600 dark:text-orange-400">
+                              {getServiceProfessionName(item.serviceCategory)}
+                            </p>
+                            <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 line-clamp-2">
+                              {item.title}
+                            </h4>
+                            {item.description && (
+                              <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
+                                {item.description}
+                              </p>
+                            )}
+                            <PortfolioSocialIcons socialLinks={item.socialLinks} size="sm" className="pt-1" />
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <MapPin className="w-3.5 h-3.5 shrink-0" />
+                              {item.location || merchantStore.province}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleEditPortfolioItem(item)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-[#0B1F3A] dark:hover:text-white font-semibold"
+                                aria-label="Editar trabalho do portfólio"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeletePortfolioItem(item.id)}
+                                className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400"
+                                aria-label="Apagar trabalho do portfólio"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

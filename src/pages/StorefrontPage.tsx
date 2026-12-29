@@ -71,6 +71,9 @@ import {
 } from '../utils/format';
 import { ProductCard, ProductGridSkeleton } from '../components/ProductCard';
 import { StoreBannerFallback, StoreLogoFallback } from '../components/StoreMediaFallback';
+import { PortfolioLightboxModal } from '../components/PortfolioLightboxModal';
+import { PortfolioSocialIcons } from '../components/PortfolioSocialIcons';
+import { getPortfolioImages } from '../utils/portfolio';
 
 export const StorefrontPage: React.FC = () => {
   const { storeSlug } = useParams<{ storeSlug: string }>();
@@ -691,34 +694,54 @@ export const StorefrontPage: React.FC = () => {
               </p>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-                {portfolio.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setLightboxItem(item)}
-                    className="group text-left bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl overflow-hidden hover:shadow-md transition-all flex flex-col"
-                  >
-                    <div className="aspect-[4/3] bg-slate-200 dark:bg-slate-800 overflow-hidden w-full">
-                      <img
-                        src={item.imageUrl}
-                        alt={item.title}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
+                {portfolio.map((item) => {
+                  const itemImages = getPortfolioImages(item);
+                  const cover = itemImages[0] || item.imageUrl;
+                  return (
+                    <div
+                      key={item.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setLightboxItem(item)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setLightboxItem(item);
+                        }
+                      }}
+                      className="group cursor-pointer text-left bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl overflow-hidden hover:shadow-md transition-all flex flex-col"
+                    >
+                      <div className="aspect-[4/3] bg-slate-200 dark:bg-slate-800 overflow-hidden w-full relative">
+                        <img
+                          src={cover}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        />
+                        {itemImages.length > 1 && (
+                          <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/70 text-white text-[11px] font-semibold tabular-nums">
+                            {itemImages.length} fotos
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-3 space-y-1.5 flex-1 flex flex-col justify-between">
+                        <div>
+                          <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
+                            {item.title}
+                          </p>
+                          {item.location && (
+                            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {item.location}
+                            </p>
+                          )}
+                        </div>
+                        <PortfolioSocialIcons socialLinks={item.socialLinks} size="sm" />
+                      </div>
                     </div>
-                    <div className="p-3">
-                      <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
-                        {item.title}
-                      </p>
-                      {item.location && (
-                        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {item.location}
-                        </p>
-                      )}
-                    </div>
-                  </button>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -1011,49 +1034,8 @@ export const StorefrontPage: React.FC = () => {
         </section>
       </div>
 
-      {/* Portfolio Image Lightbox */}
-      {lightboxItem && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setLightboxItem(null)}
-        >
-          <div
-            className="bg-white dark:bg-slate-900 border border-transparent dark:border-slate-800 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="relative bg-slate-950 max-h-[60vh] flex items-center justify-center overflow-hidden">
-              <img
-                src={lightboxItem.imageUrl}
-                alt={lightboxItem.title}
-                referrerPolicy="no-referrer"
-                className="w-full h-full max-h-[60vh] object-contain"
-              />
-              <button
-                type="button"
-                onClick={() => setLightboxItem(null)}
-                aria-label="Fechar imagem"
-                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-5 sm:p-6 space-y-2">
-              <p className="text-xs font-semibold text-orange-600 dark:text-orange-400">
-                {getServiceProfessionName(lightboxItem.serviceCategory)}
-                {lightboxItem.location ? ` · ${lightboxItem.location}` : ''}
-              </p>
-              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                {lightboxItem.title}
-              </h3>
-              {lightboxItem.description && (
-                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {lightboxItem.description}
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Portfolio Image Gallery Lightbox */}
+      <PortfolioLightboxModal item={lightboxItem} onClose={() => setLightboxItem(null)} />
     </div>
   );
 };

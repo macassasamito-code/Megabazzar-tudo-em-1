@@ -148,6 +148,8 @@
         "title": { "type": "string", "minLength": 2, "maxLength": 140 },
         "description": { "type": "string", "maxLength": 600 },
         "imageUrl": { "type": "string", "maxLength": 300000 },
+        "imageUrls": { "type": "array", "description": "Optional list of up to 8 portfolio image URLs or compressed data URIs. First item is the cover image." },
+        "socialLinks": { "type": "object", "description": "Optional social network links (facebook, instagram, tiktok, youtube, linkedin, whatsapp wa.me link, website)." },
         "location": { "type": "string", "maxLength": 120 },
         "isActive": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }

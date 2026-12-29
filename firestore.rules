@@ -191,11 +191,34 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isOptionalHttpsUrl(data, field, maxLen) {
+      return !(field in data) || (
+        data[field] is string
+        && data[field].size() <= maxLen
+        && (data[field].size() == 0 || data[field].matches('^https://.+'))
+      );
+    }
+
+    function isValidPortfolioSocialLinks(data) {
+      return !('socialLinks' in data) || (
+        data.socialLinks is map
+        && data.socialLinks.keys().hasOnly(['facebook', 'instagram', 'tiktok', 'youtube', 'linkedin', 'whatsapp', 'website'])
+        && isOptionalHttpsUrl(data.socialLinks, 'facebook', 300)
+        && isOptionalHttpsUrl(data.socialLinks, 'instagram', 300)
+        && isOptionalHttpsUrl(data.socialLinks, 'tiktok', 300)
+        && isOptionalHttpsUrl(data.socialLinks, 'youtube', 300)
+        && isOptionalHttpsUrl(data.socialLinks, 'linkedin', 300)
+        && isOptionalHttpsUrl(data.socialLinks, 'whatsapp', 120)
+        && isOptionalHttpsUrl(data.socialLinks, 'website', 300)
+      );
+    }
+
     function isValidServicePortfolioItem(data) {
       return data.keys().hasAll(['storeId', 'storeSlug', 'storeName', 'ownerId', 'serviceCategory', 'title', 'imageUrl', 'isActive', 'createdAt'])
         && data.keys().hasOnly([
           'storeId', 'storeSlug', 'storeName', 'ownerId', 'serviceCategory',
-          'title', 'description', 'imageUrl', 'location', 'isActive', 'createdAt'
+          'title', 'description', 'imageUrl', 'imageUrls', 'socialLinks',
+          'location', 'isActive', 'createdAt'
         ])
         && isValidId(data.storeId)
         && isValidSlug(data.storeSlug)
@@ -205,6 +228,8 @@ service cloud.firestore {
         && isNonEmptyString(data.title, 140)
         && isOptionalString(data, 'description', 600)
         && isNonEmptyString(data.imageUrl, 300000)
+        && (!('imageUrls' in data) || isValidStringArray(data.imageUrls, 8))
+        && isValidPortfolioSocialLinks(data)
         && isOptionalString(data, 'location', 120)
         && data.isActive is bool
         && data.createdAt is timestamp;
@@ -771,7 +796,7 @@ service cloud.firestore {
           (
             existing().ownerId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'description', 'serviceCategory', 'imageUrl', 'location', 'isActive'
+              'title', 'description', 'serviceCategory', 'imageUrl', 'imageUrls', 'socialLinks', 'location', 'isActive'
             ])
           )
         );
