@@ -1,7 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { collection, getDocs, query, where } from 'firebase/firestore';
 import {
+  collection,
+  getDocs,
+  query,
+  where,
+  type DocumentData,
+  type QueryDocumentSnapshot,
+} from 'firebase/firestore';
+import {
+  AlertTriangle,
   ArrowRight,
   BookOpen,
   CheckCircle2,
@@ -19,7 +27,11 @@ import {
 } from 'lucide-react';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
-import { fetchPublicActiveStoresAndProducts } from '../services/firestoreService';
+import {
+  fetchHomeProductsByStore,
+  fetchPaginatedCatalogProducts,
+  fetchPublicActiveStores,
+} from '../services/firestoreService';
 import {
   DEFAULT_CATEGORIES,
   getServiceProfessionName,
@@ -34,7 +46,6 @@ import {
   DEMO_SERVICE_PROVIDERS,
   INCLUCOMERCE_PRODUCTS,
   INCLUCOMERCE_STORE,
-  isDemoProductId,
   isDemoStoreSlug,
 } from '../data/inclucomerceDemo';
 import {
@@ -45,7 +56,7 @@ import {
   isSafeImageUrl,
   sanitizePublicStoreDescription,
 } from '../utils/format';
-import { ProductCard } from '../components/ProductCard';
+import { ProductCard, ProductGridSkeleton } from '../components/ProductCard';
 import { StoreBannerFallback, StoreLogoFallback } from '../components/StoreMediaFallback';
 
 type CatalogSort = 'featured' | 'price_asc' | 'price_desc' | 'popular';
@@ -61,17 +72,42 @@ export const HomePage: React.FC = () => {
   const { platformSettings, merchantStore } = useAuth();
   const isPendingStore = merchantStore?.status === 'PENDING_APPROVAL';
   const [liveStores, setLiveStores] = useState<Store[]>([]);
-  const [liveProducts, setLiveProducts] = useState<Product[]>([]);
+  const [homeProductsByStore, setHomeProductsByStore] = useState<
+    Record<string, { products: Product[]; hasMore: boolean }>
+  >({});
+  const [homeIndexUrl, setHomeIndexUrl] = useState<string | null>(null);
+  const [homeProductsError, setHomeProductsError] = useState<string | null>(null);
+  const [homeProductsLoading, setHomeProductsLoading] = useState(true);
+
+  const [filteredLiveProducts, setFilteredLiveProducts] = useState<Product[]>([]);
+  const [filteredCursor, setFilteredCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(
+    null
+  );
+  const [filteredHasMore, setFilteredHasMore] = useState(false);
+  const [filteredLoading, setFilteredLoading] = useState(false);
+  const [filteredLoadingMore, setFilteredLoadingMore] = useState(false);
+  const [filteredIndexUrl, setFilteredIndexUrl] = useState<string | null>(null);
+  const [filteredError, setFilteredError] = useState<string | null>(null);
+
   const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
   const [promotions, setPromotions] = useState<PromotionBanner[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchTerm, setSearchTerm] = useState(() => searchParams.get('q') || '');
+  const [debouncedSearch, setDebouncedSearch] = useState(() => searchParams.get('q') || '');
   const [selectedCategory, setSelectedCategory] = useState<string>(() => searchParams.get('cat') || 'all');
   const [selectedProvince, setSelectedProvince] = useState<string>(() => searchParams.get('prov') || 'all');
   const [quickLine, setQuickLine] = useState<QuickLineFilter>('all');
   const [sortBy, setSortBy] = useState<CatalogSort>('featured');
+
+  const HOME_PER_STORE_LIMIT = 6;
+  const CATALOG_PAGE_SIZE = 12;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(searchTerm), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
 
   const syncFilterParams = useCallback(
     (next: { q?: string; cat?: string; prov?: string }) => {
@@ -103,14 +139,15 @@ export const HomePage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
+  // Step 1: Load ONLY active stores, categories & promotions (zero bulk product reads)
   useEffect(() => {
     let active = true;
-    async function load() {
+    async function loadInitial() {
       try {
-        const [catalogData, catsSnap, promoSnap] = await Promise.all([
-          fetchPublicActiveStoresAndProducts().catch((err) => {
-            console.warn('Marketplace live catalog fallback active:', err);
-            return null;
+        const [activeStores, catsSnap, promoSnap] = await Promise.all([
+          fetchPublicActiveStores().catch((err) => {
+            console.warn('Marketplace live stores fallback active:', err);
+            return [] as Store[];
           }),
           getDocs(query(collection(db, 'categories'), where('active', '==', true))).catch(
             () => null
@@ -121,10 +158,7 @@ export const HomePage: React.FC = () => {
         ]);
 
         if (!active) return;
-        if (catalogData) {
-          setLiveStores(catalogData.stores);
-          setLiveProducts(catalogData.products);
-        }
+        setLiveStores(activeStores);
 
         if (catsSnap && !catsSnap.empty) {
           const loaded = catsSnap.docs
@@ -138,25 +172,39 @@ export const HomePage: React.FC = () => {
             promoSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PromotionBanner, 'id'>) }))
           );
         }
+
+        // Load at most 6 products per live store for the home view
+        const productStores = activeStores.filter((s) => s.storeType !== 'SERVICES');
+        if (productStores.length > 0) {
+          const grouped = await fetchHomeProductsByStore(productStores, HOME_PER_STORE_LIMIT);
+          if (!active) return;
+          setHomeProductsByStore(grouped.byStore);
+          setHomeIndexUrl(grouped.indexUrl);
+          setHomeProductsError(grouped.error);
+        }
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+          setHomeProductsLoading(false);
+        }
       }
     }
-    void load();
+    void loadInitial();
     return () => {
       active = false;
     };
   }, []);
 
-  // Combine real approved Firestore stores/products FIRST with the Inclucomerce showcase store
+  // Combine real approved Firestore stores FIRST with the Inclucomerce showcase store
   const stores = useMemo<Store[]>(() => {
     const hasInclucomerce = liveStores.some((s) => s.slug === INCLUCOMERCE_STORE.slug);
     return hasInclucomerce ? liveStores : [...liveStores, INCLUCOMERCE_STORE];
   }, [liveStores]);
 
-  const products = useMemo<Product[]>(() => {
-    return [...liveProducts, ...INCLUCOMERCE_PRODUCTS];
-  }, [liveProducts]);
+  const activeStoreSlugs = useMemo(
+    () => new Set(liveStores.map((s) => s.slug)),
+    [liveStores]
+  );
 
   const categoryNameMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -196,9 +244,131 @@ export const HomePage: React.FC = () => {
     return SERVICE_PROFESSIONS.filter((prof) => activeSlugs.has(prof.slug.toLowerCase()));
   }, [allServiceProviders]);
 
-  const filteredProducts = useMemo(() => {
+  const hasActiveFilters =
+    Boolean(searchTerm.trim()) ||
+    selectedCategory !== 'all' ||
+    selectedProvince !== 'all' ||
+    quickLine !== 'all' ||
+    sortBy !== 'featured';
+
+  const effectiveQueryCategory = useMemo(() => {
+    if (selectedCategory !== 'all') return selectedCategory;
+    if (
+      quickLine === 'auriculares' ||
+      quickLine === 'smartphones' ||
+      quickLine === 'computadores'
+    ) {
+      return quickLine;
+    }
+    return 'all';
+  }, [selectedCategory, quickLine]);
+
+  const effectiveQueryProductType = useMemo(() => {
+    if (quickLine === 'digital') return 'DIGITAL' as const;
+    if (quickLine === 'physical') return 'PHYSICAL' as const;
+    return 'all' as const;
+  }, [quickLine]);
+
+  // Step 2: Paginated Firestore query (12 at a time) whenever search/filters/sort are active
+  useEffect(() => {
+    if (loading || !hasActiveFilters) {
+      setFilteredLiveProducts([]);
+      setFilteredCursor(null);
+      setFilteredHasMore(false);
+      setFilteredError(null);
+      setFilteredIndexUrl(null);
+      setFilteredLoading(false);
+      return;
+    }
+    if (liveStores.length === 0) {
+      setFilteredLiveProducts([]);
+      setFilteredCursor(null);
+      setFilteredHasMore(false);
+      setFilteredLoading(false);
+      return;
+    }
+
+    let active = true;
+    setFilteredLoading(true);
+    setFilteredError(null);
+    setFilteredIndexUrl(null);
+
+    fetchPaginatedCatalogProducts({
+      pageSize: CATALOG_PAGE_SIZE,
+      cursor: null,
+      category: effectiveQueryCategory,
+      province: selectedProvince,
+      productType: effectiveQueryProductType,
+      sortBy,
+      searchTerm: debouncedSearch,
+      activeStoreSlugs,
+      categoryNameMap,
+    })
+      .then((res) => {
+        if (!active) return;
+        setFilteredLiveProducts(res.products);
+        setFilteredCursor(res.lastDoc);
+        setFilteredHasMore(res.hasMore);
+        setFilteredError(res.error);
+        setFilteredIndexUrl(res.indexUrl);
+      })
+      .finally(() => {
+        if (active) setFilteredLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    loading,
+    hasActiveFilters,
+    liveStores.length,
+    effectiveQueryCategory,
+    selectedProvince,
+    effectiveQueryProductType,
+    sortBy,
+    debouncedSearch,
+    activeStoreSlugs,
+    categoryNameMap,
+  ]);
+
+  const handleLoadMoreFiltered = async () => {
+    if (filteredLoadingMore || !filteredHasMore) return;
+    setFilteredLoadingMore(true);
+    setFilteredError(null);
+    try {
+      const next = await fetchPaginatedCatalogProducts({
+        pageSize: CATALOG_PAGE_SIZE,
+        cursor: filteredCursor,
+        category: effectiveQueryCategory,
+        province: selectedProvince,
+        productType: effectiveQueryProductType,
+        sortBy,
+        searchTerm: debouncedSearch,
+        activeStoreSlugs,
+        categoryNameMap,
+      });
+      setFilteredLiveProducts((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...next.products.filter((p) => !seen.has(p.id))];
+      });
+      setFilteredCursor(next.lastDoc);
+      setFilteredHasMore(next.hasMore);
+      if (next.error) setFilteredError(next.error);
+      if (next.indexUrl) setFilteredIndexUrl(next.indexUrl);
+    } finally {
+      setFilteredLoadingMore(false);
+    }
+  };
+
+  // Demo products (small static dataset) filtered locally when filters are active,
+  // capped at 6 in the default unfiltered home view.
+  const filteredDemoProducts = useMemo(() => {
+    if (!hasActiveFilters) {
+      return INCLUCOMERCE_PRODUCTS.slice(0, HOME_PER_STORE_LIMIT);
+    }
     const term = searchTerm.trim().toLowerCase();
-    const list = products.filter((p) => {
+    const list = INCLUCOMERCE_PRODUCTS.filter((p) => {
       if (selectedCategory !== 'all' && p.categoryId !== selectedCategory) return false;
       if (selectedProvince !== 'all' && p.province !== selectedProvince) return false;
       if (quickLine !== 'all') {
@@ -254,25 +424,30 @@ export const HomePage: React.FC = () => {
       return [...list].sort((a, b) => (b.salesCount || 0) - (a.salesCount || 0));
     }
     return list;
-  }, [products, searchTerm, selectedCategory, selectedProvince, quickLine, sortBy, categoryNameMap]);
+  }, [hasActiveFilters, searchTerm, selectedCategory, selectedProvince, quickLine, sortBy, categoryNameMap]);
 
-  const filteredRealProducts = useMemo(
-    () => filteredProducts.filter((p) => !isDemoProductId(p.id)),
-    [filteredProducts]
-  );
-  const filteredDemoProducts = useMemo(
-    () => filteredProducts.filter((p) => isDemoProductId(p.id)),
-    [filteredProducts]
+  const homeLiveStoreSections = useMemo(
+    () =>
+      liveStores
+        .filter((s) => (homeProductsByStore[s.slug]?.products.length || 0) > 0)
+        .map((store) => ({
+          store,
+          products: homeProductsByStore[store.slug].products.slice(0, HOME_PER_STORE_LIMIT),
+          hasMore: homeProductsByStore[store.slug].hasMore,
+        })),
+    [liveStores, homeProductsByStore]
   );
 
-  const hasActiveFilters =
-    Boolean(searchTerm.trim()) ||
-    selectedCategory !== 'all' ||
-    selectedProvince !== 'all' ||
-    quickLine !== 'all';
+  const totalHomeShownCount = useMemo(
+    () =>
+      homeLiveStoreSections.reduce((sum, sec) => sum + sec.products.length, 0) +
+      Math.min(INCLUCOMERCE_PRODUCTS.length, HOME_PER_STORE_LIMIT),
+    [homeLiveStoreSections]
+  );
 
   const clearAllFilters = () => {
     setSearchTerm('');
+    setDebouncedSearch('');
     setSelectedCategory('all');
     setSelectedProvince('all');
     setQuickLine('all');
@@ -491,9 +666,17 @@ export const HomePage: React.FC = () => {
                 Produtos Físicos e Digitais
               </h2>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 tabular-nums">
-                {loading
+                {loading || homeProductsLoading || filteredLoading
                   ? 'A sincronizar catálogo...'
-                  : `${filteredProducts.length} ${filteredProducts.length === 1 ? 'oferta encontrada' : 'ofertas encontradas'} · Pagamento directo ao vendedor`}
+                  : hasActiveFilters
+                    ? `${filteredLiveProducts.length + filteredDemoProducts.length}${filteredHasMore ? '+' : ''} ${
+                        filteredLiveProducts.length + filteredDemoProducts.length === 1
+                          ? 'oferta carregada'
+                          : 'ofertas carregadas'
+                      } · Pagamento directo ao vendedor`
+                    : `${totalHomeShownCount} ${
+                        totalHomeShownCount === 1 ? 'destaque' : 'destaques'
+                      } (até 6 por loja) · Pagamento directo ao vendedor`}
               </p>
             </div>
 
@@ -572,109 +755,243 @@ export const HomePage: React.FC = () => {
             </div>
           </div>
 
-          {loading ? (
-            <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
-              {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-                <div
-                  key={i}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl overflow-hidden animate-pulse"
-                >
-                  <div className="aspect-[4/3] bg-slate-200 dark:bg-slate-800" />
-                  <div className="p-3 sm:p-4 space-y-2.5">
-                    <div className="h-3 w-20 bg-slate-200 dark:bg-slate-800 rounded" />
-                    <div className="h-4 w-3/4 bg-slate-200 dark:bg-slate-800 rounded" />
-                    <div className="h-5 w-1/2 bg-slate-200 dark:bg-slate-800 rounded" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : filteredProducts.length === 0 ? (
-            <div className="mt-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
-              <Tag className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
-              <h3 className="mt-3 font-display text-xl font-bold text-slate-900 dark:text-white">
-                Nenhum produto corresponde aos filtros actuais
-              </h3>
-              <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-                Experimenta limpar a pesquisa ou mudar de categoria para ver todos os produtos.
+          {(hasActiveFilters ? filteredError : homeProductsError) && (
+            <div className="mt-6 rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4 text-sm text-amber-900 dark:text-amber-200 space-y-2">
+              <p className="font-semibold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                {hasActiveFilters ? filteredError : homeProductsError}
               </p>
-              <button
-                type="button"
-                onClick={clearAllFilters}
-                className="mt-5 px-5 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold hover:bg-[#112C52] dark:hover:bg-orange-600"
-              >
-                Mostrar Todos os Produtos
-              </button>
-            </div>
-          ) : (
-            <div className="mt-6 space-y-8">
-              {filteredRealProducts.length > 0 && (
-                <div>
-                  <div className="flex items-center justify-between gap-3 mb-4">
-                    <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                      Lojas Moçambicanas ({filteredRealProducts.length})
-                    </h3>
-                  </div>
-                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
-                    {filteredRealProducts.map((product) => {
-                      const subLabel =
-                        'subcategoryLabel' in product
-                          ? (product as { subcategoryLabel?: string }).subcategoryLabel
-                          : undefined;
-                      return (
-                        <ProductCard
-                          key={product.id}
-                          product={product}
-                          categoryName={subLabel || categoryNameMap.get(product.categoryId)}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
+              {(hasActiveFilters ? filteredIndexUrl : homeIndexUrl) && (
+                <p className="text-xs break-all">
+                  Cria o índice composto no Firestore através deste link:{' '}
+                  <a
+                    href={(hasActiveFilters ? filteredIndexUrl : homeIndexUrl) || '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline font-semibold text-amber-950 dark:text-amber-100"
+                  >
+                    {hasActiveFilters ? filteredIndexUrl : homeIndexUrl}
+                  </a>
+                </p>
               )}
+            </div>
+          )}
 
-              {filteredDemoProducts.length > 0 && (
-                <div
-                  className={
-                    filteredRealProducts.length > 0
-                      ? 'rounded-2xl bg-slate-100/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6'
-                      : ''
-                  }
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                    <div>
+          {loading || (hasActiveFilters ? filteredLoading : homeProductsLoading) ? (
+            <ProductGridSkeleton count={8} />
+          ) : hasActiveFilters ? (
+            filteredLiveProducts.length === 0 && filteredDemoProducts.length === 0 ? (
+              <div className="mt-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
+                <Tag className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+                <h3 className="mt-3 font-display text-xl font-bold text-slate-900 dark:text-white">
+                  Nenhum produto corresponde aos filtros actuais
+                </h3>
+                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                  Experimenta limpar a pesquisa ou mudar de categoria para ver todos os produtos.
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold hover:bg-[#112C52] dark:hover:bg-orange-600"
+                  >
+                    Mostrar Todos os Produtos
+                  </button>
+                  {filteredHasMore && (
+                    <button
+                      type="button"
+                      disabled={filteredLoadingMore}
+                      onClick={() => void handleLoadMoreFiltered()}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-sm font-semibold disabled:opacity-60"
+                    >
+                      {filteredLoadingMore ? 'A procurar mais...' : 'Procurar nos próximos 12'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="mt-6 space-y-8">
+                {filteredLiveProducts.length > 0 && (
+                  <div>
+                    <div className="flex items-center justify-between gap-3 mb-4">
                       <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                        Catálogo Demonstração · Inclucomerce
+                        Lojas Moçambicanas ({filteredLiveProducts.length}
+                        {filteredHasMore ? '+' : ''})
+                      </h3>
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
+                      {filteredLiveProducts.map((product) => {
+                        const subLabel =
+                          'subcategoryLabel' in product
+                            ? (product as { subcategoryLabel?: string }).subcategoryLabel
+                            : undefined;
+                        return (
+                          <ProductCard
+                            key={product.id}
+                            product={product}
+                            categoryName={subLabel || categoryNameMap.get(product.categoryId)}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {filteredLoadingMore && <ProductGridSkeleton count={4} />}
+
+                {filteredHasMore && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      disabled={filteredLoadingMore}
+                      onClick={() => void handleLoadMoreFiltered()}
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-3 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold transition-colors disabled:opacity-60"
+                    >
+                      {filteredLoadingMore ? 'A carregar mais produtos...' : 'Ver mais produtos'}
+                    </button>
+                  </div>
+                )}
+
+                {filteredDemoProducts.length > 0 && (
+                  <div
+                    className={
+                      filteredLiveProducts.length > 0
+                        ? 'rounded-2xl bg-slate-100/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6'
+                        : ''
+                    }
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                      <div>
+                        <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                          Catálogo Demonstração · Inclucomerce
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Produtos modelo para experimentar o carrinho e o painel do comerciante.
+                        </p>
+                      </div>
+                      <Link
+                        to="/loja/inclucomerce"
+                        className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline whitespace-nowrap"
+                      >
+                        Ver Loja Exemplo →
+                      </Link>
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
+                      {filteredDemoProducts.map((product) => {
+                        const subLabel =
+                          'subcategoryLabel' in product
+                            ? (product as { subcategoryLabel?: string }).subcategoryLabel
+                            : undefined;
+                        return (
+                          <ProductCard
+                            key={product.id}
+                            product={product}
+                            categoryName={
+                              subLabel || categoryNameMap.get(product.categoryId) || 'Electrónica'
+                            }
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          ) : (
+            <div className="mt-6 space-y-10">
+              {homeLiveStoreSections.map(({ store, products: storeProducts, hasMore }) => (
+                <div key={store.slug} className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                        {store.name}
                       </h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Produtos modelo para experimentar o carrinho e o painel do comerciante.
+                        {store.province} · Até {HOME_PER_STORE_LIMIT} produtos em destaque
                       </p>
                     </div>
                     <Link
-                      to="/loja/inclucomerce"
-                      className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline whitespace-nowrap"
+                      to={`/loja/${store.slug}`}
+                      className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-[#0B1F3A] dark:text-sky-300 whitespace-nowrap transition-colors"
                     >
-                      Ver Loja Exemplo →
+                      Ver loja
+                      <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
-                    {filteredDemoProducts.map((product) => {
-                      const subLabel =
-                        'subcategoryLabel' in product
-                          ? (product as { subcategoryLabel?: string }).subcategoryLabel
-                          : undefined;
-                      return (
-                        <ProductCard
-                          key={product.id}
-                          product={product}
-                          categoryName={
-                            subLabel || categoryNameMap.get(product.categoryId) || 'Electrónica'
-                          }
-                        />
-                      );
-                    })}
+                    {storeProducts.map((product) => (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        categoryName={categoryNameMap.get(product.categoryId)}
+                      />
+                    ))}
                   </div>
+                  {hasMore && (
+                    <Link
+                      to={`/loja/${store.slug}`}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold transition-colors text-center"
+                    >
+                      <span>Ver mais da loja {store.name}</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
+                    </Link>
+                  )}
                 </div>
-              )}
+              ))}
+
+              {/* Inclucomerce Showcase capped at 6 products */}
+              <div
+                className={
+                  homeLiveStoreSections.length > 0
+                    ? 'rounded-2xl bg-slate-100/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 space-y-4'
+                    : 'space-y-4'
+                }
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                      Catálogo Demonstração · Inclucomerce
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Mostrando até {HOME_PER_STORE_LIMIT} produtos modelo para experimentar o
+                      carrinho.
+                    </p>
+                  </div>
+                  <Link
+                    to="/loja/inclucomerce"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-500/40 text-xs font-semibold text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 whitespace-nowrap transition-colors"
+                  >
+                    Ver loja
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
+                  {filteredDemoProducts.map((product) => {
+                    const subLabel =
+                      'subcategoryLabel' in product
+                        ? (product as { subcategoryLabel?: string }).subcategoryLabel
+                        : undefined;
+                    return (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        categoryName={
+                          subLabel || categoryNameMap.get(product.categoryId) || 'Electrónica'
+                        }
+                      />
+                    );
+                  })}
+                </div>
+                {INCLUCOMERCE_PRODUCTS.length > HOME_PER_STORE_LIMIT && (
+                  <Link
+                    to="/loja/inclucomerce"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold transition-colors text-center"
+                  >
+                    <span>Ver mais da loja Inclucomerce</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  </Link>
+                )}
+              </div>
             </div>
           )}
         </section>
@@ -753,6 +1070,7 @@ export const HomePage: React.FC = () => {
                         src={provider.bannerUrl}
                         alt={provider.name}
                         referrerPolicy="no-referrer"
+                        loading="lazy"
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -877,6 +1195,7 @@ export const HomePage: React.FC = () => {
                         src={store.bannerUrl}
                         alt={store.name}
                         referrerPolicy="no-referrer"
+                        loading="lazy"
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
                     ) : (
@@ -895,6 +1214,7 @@ export const HomePage: React.FC = () => {
                             src={store.logoUrl}
                             alt={store.name}
                             referrerPolicy="no-referrer"
+                            loading="lazy"
                             className="w-full h-full object-cover"
                           />
                         ) : (

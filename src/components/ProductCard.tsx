@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BookOpen, Check, Heart, Package, ShoppingCart } from 'lucide-react';
 import type { Product } from '../types/megabazzar';
@@ -18,6 +18,27 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
   const navigate = useNavigate();
   const location = useLocation();
   const [justAdded, setJustAdded] = useState(false);
+  const [isVisible, setIsVisible] = useState(
+    () => typeof window === 'undefined' || typeof IntersectionObserver === 'undefined'
+  );
+  const mediaRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (isVisible) return;
+    const node = mediaRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setIsVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '200px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isVisible]);
 
   const hasDiscount =
     typeof product.discountPrice === 'number' &&
@@ -42,16 +63,27 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
 
   return (
     <article className="group bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl sm:rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:border-slate-300 dark:hover:border-slate-700">
-      <div className="relative aspect-[4/3] bg-slate-100 dark:bg-slate-800 overflow-hidden">
+      <div
+        ref={mediaRef}
+        className="relative aspect-[4/3] bg-slate-100 dark:bg-slate-800 overflow-hidden"
+      >
         <Link to={`/produto/${getProductSlugOrId(product)}`} className="block w-full h-full">
           {isSafeImageUrl(primaryImage) ? (
-            <img
-              src={primaryImage}
-              alt={product.name}
-              referrerPolicy="no-referrer"
-              loading="lazy"
-              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-            />
+            isVisible ? (
+              <img
+                src={primaryImage}
+                alt={product.name}
+                referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              />
+            ) : (
+              <div
+                aria-hidden="true"
+                className="w-full h-full bg-slate-200/80 dark:bg-slate-800 animate-pulse"
+              />
+            )
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-900 flex flex-col items-center justify-center p-3 text-center">
               {isDigital ? (
@@ -190,3 +222,33 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
     </article>
   );
 };
+
+export const ProductCardSkeleton: React.FC = () => (
+  <div
+    aria-hidden="true"
+    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl overflow-hidden animate-pulse flex flex-col"
+  >
+    <div className="aspect-[4/3] bg-slate-200 dark:bg-slate-800" />
+    <div className="p-2.5 sm:p-4 space-y-2.5 flex-1 flex flex-col">
+      <div className="h-3 w-20 bg-slate-200 dark:bg-slate-800 rounded" />
+      <div className="h-4 w-4/5 bg-slate-200 dark:bg-slate-800 rounded" />
+      <div className="h-3 w-1/2 bg-slate-200 dark:bg-slate-800 rounded" />
+      <div className="mt-auto pt-2 flex items-center justify-between gap-2">
+        <div className="h-5 w-20 bg-slate-200 dark:bg-slate-800 rounded" />
+        <div className="h-10 w-24 bg-slate-200 dark:bg-slate-800 rounded-xl" />
+      </div>
+    </div>
+  </div>
+);
+
+export const ProductGridSkeleton: React.FC<{ count?: number; className?: string }> = ({
+  count = 8,
+  className = 'mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6',
+}) => (
+  <div className={className} role="status" aria-label="A carregar produtos">
+    {Array.from({ length: count }).map((_, i) => (
+      <ProductCardSkeleton key={i} />
+    ))}
+  </div>
+);
+

@@ -5,12 +5,17 @@ import {
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
+  type QueryConstraint,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -1551,38 +1556,316 @@ export async function adminUpdateStoreStatus(params: {
   }
 }
 
-export async function fetchPublicActiveStoresAndProducts(): Promise<{
-  stores: Store[];
+export interface PaginatedProductsResult {
   products: Product[];
-}> {
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+  indexUrl: string | null;
+  error: string | null;
+}
+
+export interface HomeStoreProductsResult {
+  byStore: Record<string, { products: Product[]; hasMore: boolean }>;
+  indexUrl: string | null;
+  error: string | null;
+}
+
+export function extractFirestoreIndexUrl(error: unknown): string | null {
+  const raw =
+    typeof error === 'object' && error !== null && 'message' in error
+      ? String((error as { message?: unknown }).message)
+      : String(error || '');
+  const match = raw.match(/https:\/\/console\.firebase\.google\.com\/[^\s"')]+/);
+  return match ? match[0] : null;
+}
+
+function isMissingIndexError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  const message =
+    typeof error === 'object' && error !== null && 'message' in error
+      ? String((error as { message?: unknown }).message).toLowerCase()
+      : '';
+  return (
+    code === 'failed-precondition' ||
+    message.includes('requires an index') ||
+    message.includes('create_composite')
+  );
+}
+
+/**
+ * Fetches ONLY public active stores (zero product reads).
+ */
+export async function fetchPublicActiveStores(): Promise<Store[]> {
   const storesQuery = query(
     collection(db, 'stores'),
     where('status', '==', 'APPROVED'),
     where('subscriptionStatus', '==', 'ACTIVE'),
     limit(150)
   );
-  const productsQuery = query(
-    collection(db, 'products'),
-    where('isActive', '==', true),
-    limit(300)
+  const storesSnap = await getDocs(storesQuery).catch((error) =>
+    handleFirestoreError(error, OperationType.LIST, 'stores')
   );
-
-  const [storesSnap, productsSnap] = await Promise.all([
-    getDocs(storesQuery).catch((error) => handleFirestoreError(error, OperationType.LIST, 'stores')),
-    getDocs(productsQuery).catch((error) =>
-      handleFirestoreError(error, OperationType.LIST, 'products')
-    ),
-  ]);
-
   const nowMs = Date.now();
-  const stores: Store[] = storesSnap.docs
+  return storesSnap.docs
     .map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))
     .filter((s) => {
       if (!s.subscriptionExpiresAt) return true;
       const expMs = new Date(s.subscriptionExpiresAt).getTime();
       return Number.isNaN(expMs) || expMs > nowMs;
     });
+}
 
+/**
+ * Paginated query for a single store's active products (default 12 per page).
+ * Uses orderBy('createdAt', 'desc') + limit(pageSize + 1) + startAfter(cursor).
+ * Never falls back to reading the entire collection.
+ */
+export async function fetchStoreProductsPage(params: {
+  storeId: string;
+  pageSize?: number;
+  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+}): Promise<PaginatedProductsResult> {
+  const pageSize = params.pageSize ?? 12;
+  const constraints: QueryConstraint[] = [
+    where('storeId', '==', params.storeId),
+    where('isActive', '==', true),
+    orderBy('createdAt', 'desc'),
+  ];
+  if (params.cursor) {
+    constraints.push(startAfter(params.cursor));
+  }
+  constraints.push(limit(pageSize + 1));
+
+  try {
+    const snap = await getDocs(query(collection(db, 'products'), ...constraints));
+    const hasMore = snap.docs.length > pageSize;
+    const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+    const lastDoc = pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null;
+    const products = pageDocs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }));
+    return { products, lastDoc, hasMore, indexUrl: null, error: null };
+  } catch (err) {
+    const indexUrl = extractFirestoreIndexUrl(err);
+    if (isMissingIndexError(err)) {
+      console.error(
+        'Índice composto necessário para a paginação de produtos da loja:',
+        indexUrl || err
+      );
+      return {
+        products: [],
+        lastDoc: null,
+        hasMore: false,
+        indexUrl,
+        error:
+          'Esta consulta precisa de um índice composto no Firestore para carregar os produtos paginados.',
+      };
+    }
+    console.warn('Store paginated products error:', err);
+    return {
+      products: [],
+      lastDoc: null,
+      hasMore: false,
+      indexUrl,
+      error: 'Não foi possível carregar os produtos desta loja. Tenta novamente.',
+    };
+  }
+}
+
+/**
+ * Fetches at most `perStoreLimit` (default 6) active products per store for HomePage.
+ * Never reads all products of all stores at once.
+ */
+export async function fetchHomeProductsByStore(
+  stores: Store[],
+  perStoreLimit = 6
+): Promise<HomeStoreProductsResult> {
+  if (stores.length === 0) {
+    return { byStore: {}, indexUrl: null, error: null };
+  }
+
+  const byStore: Record<string, { products: Product[]; hasMore: boolean }> = {};
+  let indexUrl: string | null = null;
+  let error: string | null = null;
+
+  const results = await Promise.allSettled(
+    stores.map(async (store) => {
+      const result = await fetchStoreProductsPage({
+        storeId: store.slug,
+        pageSize: perStoreLimit,
+        cursor: null,
+      });
+      return { slug: store.slug, result };
+    })
+  );
+
+  for (const entry of results) {
+    if (entry.status === 'fulfilled') {
+      const { slug, result } = entry.value;
+      byStore[slug] = { products: result.products, hasMore: result.hasMore };
+      if (!indexUrl && result.indexUrl) indexUrl = result.indexUrl;
+      if (!error && result.error) error = result.error;
+    }
+  }
+
+  return { byStore, indexUrl, error };
+}
+
+/**
+ * Paginated catalog query for search & filters (default 12 products per page).
+ * Applies Firestore equality filters and orderBy; when a text searchTerm is active,
+ * scans at most 3 bounded batches of 24 docs using startAfter so it never reads the
+ * entire products collection at once.
+ */
+export async function fetchPaginatedCatalogProducts(params: {
+  pageSize?: number;
+  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  category?: string;
+  province?: string;
+  productType?: ProductFormatType | 'all';
+  sortBy?: 'featured' | 'price_asc' | 'price_desc' | 'popular';
+  searchTerm?: string;
+  activeStoreSlugs?: Set<string>;
+  categoryNameMap?: Map<string, string>;
+}): Promise<PaginatedProductsResult> {
+  const pageSize = params.pageSize ?? 12;
+  const term = (params.searchTerm || '').trim().toLowerCase();
+
+  const baseConstraints: QueryConstraint[] = [where('isActive', '==', true)];
+  if (params.category && params.category !== 'all') {
+    baseConstraints.push(where('categoryId', '==', params.category));
+  }
+  if (params.province && params.province !== 'all') {
+    baseConstraints.push(where('province', '==', params.province));
+  }
+  if (params.productType && params.productType !== 'all') {
+    baseConstraints.push(where('productType', '==', params.productType));
+  }
+
+  if (params.sortBy === 'price_asc') {
+    baseConstraints.push(orderBy('price', 'asc'));
+  } else if (params.sortBy === 'price_desc') {
+    baseConstraints.push(orderBy('price', 'desc'));
+  } else if (params.sortBy === 'popular') {
+    baseConstraints.push(orderBy('salesCount', 'desc'));
+  } else {
+    baseConstraints.push(orderBy('createdAt', 'desc'));
+  }
+
+  const matchesSearch = (p: Product): boolean => {
+    if (!term) return true;
+    const catName = params.categoryNameMap?.get(p.categoryId) || '';
+    return (
+      p.name.toLowerCase().includes(term) ||
+      p.storeName.toLowerCase().includes(term) ||
+      p.description.toLowerCase().includes(term) ||
+      (p.location || '').toLowerCase().includes(term) ||
+      catName.toLowerCase().includes(term)
+    );
+  };
+
+  try {
+    if (!term && !params.activeStoreSlugs) {
+      const constraints = [...baseConstraints];
+      if (params.cursor) constraints.push(startAfter(params.cursor));
+      constraints.push(limit(pageSize + 1));
+
+      const snap = await getDocs(query(collection(db, 'products'), ...constraints));
+      const hasMore = snap.docs.length > pageSize;
+      const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+      const lastDoc = pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null;
+      const products = pageDocs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }));
+      return { products, lastDoc, hasMore, indexUrl: null, error: null };
+    }
+
+    // Bounded scanning (max 3 chunks of 24 docs) when filtering by activeStoreSlugs or text search
+    const matched: Product[] = [];
+    let currentCursor: QueryDocumentSnapshot<DocumentData> | null = params.cursor ?? null;
+    let hasMoreInDb = true;
+    const batchSize = term ? 24 : pageSize + 1;
+    const maxBatches = term ? 3 : 2;
+
+    for (let b = 0; b < maxBatches && matched.length < pageSize && hasMoreInDb; b++) {
+      const constraints = [...baseConstraints];
+      if (currentCursor) constraints.push(startAfter(currentCursor));
+      constraints.push(limit(batchSize));
+
+      const snap = await getDocs(query(collection(db, 'products'), ...constraints));
+      if (snap.empty) {
+        hasMoreInDb = false;
+        break;
+      }
+
+      let consumed = 0;
+      for (const docSnap of snap.docs) {
+        consumed += 1;
+        const item = { id: docSnap.id, ...(docSnap.data() as Omit<Product, 'id'>) };
+        const storeAllowed = !params.activeStoreSlugs || params.activeStoreSlugs.has(item.storeId);
+        if (storeAllowed && matchesSearch(item)) {
+          matched.push(item);
+          if (matched.length >= pageSize) {
+            currentCursor = docSnap;
+            hasMoreInDb = consumed < snap.docs.length || snap.docs.length === batchSize;
+            break;
+          }
+        }
+      }
+
+      if (matched.length < pageSize) {
+        currentCursor = snap.docs[snap.docs.length - 1];
+        hasMoreInDb = snap.docs.length === batchSize;
+      }
+    }
+
+    return {
+      products: matched,
+      lastDoc: currentCursor,
+      hasMore: hasMoreInDb,
+      indexUrl: null,
+      error: null,
+    };
+  } catch (err) {
+    const indexUrl = extractFirestoreIndexUrl(err);
+    if (isMissingIndexError(err)) {
+      console.error('Índice composto necessário para pesquisa/filtros paginados:', indexUrl || err);
+      return {
+        products: [],
+        lastDoc: null,
+        hasMore: false,
+        indexUrl,
+        error:
+          'Este filtro precisa de um índice composto no Firestore para pesquisar produtos paginados.',
+      };
+    }
+    console.warn('Paginated catalog query error:', err);
+    return {
+      products: [],
+      lastDoc: null,
+      hasMore: false,
+      indexUrl,
+      error: 'Não foi possível carregar os produtos. Tenta novamente.',
+    };
+  }
+}
+
+/**
+ * @deprecated Prefer `fetchPublicActiveStores()` + `fetchHomeProductsByStore()` or
+ * `fetchPaginatedCatalogProducts()` to avoid downloading the entire catalog at once.
+ */
+export async function fetchPublicActiveStoresAndProducts(): Promise<{
+  stores: Store[];
+  products: Product[];
+}> {
+  const stores = await fetchPublicActiveStores();
+  const productsQuery = query(
+    collection(db, 'products'),
+    where('isActive', '==', true),
+    limit(300)
+  );
+  const productsSnap = await getDocs(productsQuery).catch((error) =>
+    handleFirestoreError(error, OperationType.LIST, 'products')
+  );
   const activeStoreSlugs = new Set(stores.map((s) => s.slug));
   const products: Product[] = productsSnap.docs
     .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
@@ -1652,15 +1935,20 @@ export async function fetchPublicProductBySlugOrId(slugOrId: string): Promise<Pr
     }
     const lowerClean = clean.toLowerCase();
     const bySlugSnap = await getDocs(
-      query(collection(db, 'products'), where('slug', '==', lowerClean), where('isActive', '==', true))
+      query(
+        collection(db, 'products'),
+        where('slug', '==', lowerClean),
+        where('isActive', '==', true),
+        limit(1)
+      )
     );
     if (!bySlugSnap.empty) {
       const first = bySlugSnap.docs[0];
       return { id: first.id, ...(first.data() as Omit<Product, 'id'>) };
     }
-    // Fallback for legacy products created before slug persistence
+    // Bounded fallback for legacy products created before slug persistence
     const activeSnap = await getDocs(
-      query(collection(db, 'products'), where('isActive', '==', true))
+      query(collection(db, 'products'), where('isActive', '==', true), limit(25))
     );
     for (const d of activeSnap.docs) {
       const item = { id: d.id, ...(d.data() as Omit<Product, 'id'>) };
@@ -1681,7 +1969,12 @@ export async function fetchMoreProductsFromStore(
 ): Promise<Product[]> {
   try {
     const snap = await getDocs(
-      query(collection(db, 'products'), where('storeId', '==', storeId), where('isActive', '==', true))
+      query(
+        collection(db, 'products'),
+        where('storeId', '==', storeId),
+        where('isActive', '==', true),
+        limit(limitCount + 1)
+      )
     );
     return snap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))

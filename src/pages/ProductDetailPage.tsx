@@ -255,6 +255,8 @@ export const ProductDetailPage: React.FC = () => {
                       src={images[selectedImage]}
                       alt={product.name}
                       referrerPolicy="no-referrer"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                   </div>
@@ -322,6 +324,8 @@ export const ProductDetailPage: React.FC = () => {
                       src={img}
                       alt={`${product.name} ${idx + 1}`}
                       referrerPolicy="no-referrer"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                   </button>
@@ -829,6 +833,8 @@ export const ProductDetailPage: React.FC = () => {
               src={images[selectedImage]}
               alt={product.name}
               referrerPolicy="no-referrer"
+              loading="lazy"
+              decoding="async"
               onClick={() => setIsZoomed2x((v) => !v)}
               className={`max-h-[75vh] max-w-full rounded-xl object-contain transition-transform duration-200 cursor-zoom-in ${
                 isZoomed2x ? 'scale-150 sm:scale-200 cursor-zoom-out' : 'scale-100'
@@ -876,6 +882,8 @@ export const ProductDetailPage: React.FC = () => {
                     src={img}
                     alt={`${product.name} miniatura ${idx + 1}`}
                     referrerPolicy="no-referrer"
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                 </button>

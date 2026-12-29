@@ -438,6 +438,8 @@ export const DemoMerchantPanelPage: React.FC = () => {
                               src={item.imageUrls?.[0] || ''}
                               alt={item.name}
                               referrerPolicy="no-referrer"
+                              loading="lazy"
+                              decoding="async"
                               className="w-11 h-11 rounded-lg object-cover bg-slate-100 dark:bg-slate-800 shrink-0"
                             />
                             <div className="min-w-0 flex-1">
@@ -664,6 +666,8 @@ export const DemoMerchantPanelPage: React.FC = () => {
                                 src={p.imageUrls?.[0] || ''}
                                 alt={p.name}
                                 referrerPolicy="no-referrer"
+                                loading="lazy"
+                                decoding="async"
                                 className="w-11 h-11 rounded-lg object-cover bg-slate-100 dark:bg-slate-800 shrink-0"
                               />
                               <div className="min-w-0">

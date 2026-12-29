@@ -57,6 +57,7 @@ import {
   savePortfolioItem,
   saveProduct,
 } from '../services/firestoreService';
+import { uploadProductImageToStorage } from '../services/storageService';
 import {
   DEFAULT_CATEGORIES,
   DELIVERY_STATUS_LABELS,
@@ -234,6 +235,7 @@ export const MerchantDashboardPage: React.FC = () => {
   const [sEstTime, setSEstTime] = useState('');
   const [sLogo, setSLogo] = useState('');
   const [sBanner, setSBanner] = useState('');
+  const [uploadingProductImage, setUploadingProductImage] = useState(false);
 
   const loadMerchantData = useCallback(async () => {
     if (!firebaseUser || !merchantStore) {
@@ -586,12 +588,16 @@ export const MerchantDashboardPage: React.FC = () => {
 
   const handleUploadProductImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || pImages.length >= 5) return;
+    setUploadingProductImage(true);
     try {
-      const compressed = await compressImageFile(file, 800, 0.72, 160000);
-      setPImages((prev) => [...prev, compressed].slice(0, 5));
+      const downloadUrl = await uploadProductImageToStorage(merchantStore.slug, file);
+      setPImages((prev) => [...prev, downloadUrl].slice(0, 5));
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Erro na imagem.');
+      notify(err instanceof Error ? err.message : 'Erro ao enviar imagem para o armazenamento.');
+    } finally {
+      setUploadingProductImage(false);
     }
   };
 
@@ -1297,7 +1303,12 @@ export const MerchantDashboardPage: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-3">
                       {pImages.map((img, i) => (
                         <div key={i} className="relative w-16 h-16 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">
-                          <img src={img} alt={`Imagem ${i + 1}`} className="w-full h-full object-cover" />
+                          <img
+                            src={img}
+                            alt={`Imagem ${i + 1}`}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
                           <button
                             type="button"
                             onClick={() => setPImages((prev) => prev.filter((_, idx) => idx !== i))}
@@ -1311,14 +1322,17 @@ export const MerchantDashboardPage: React.FC = () => {
                       {pImages.length < 5 && (
                         <label
                           htmlFor="product-image-upload"
-                          className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
+                          className={`inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold ${
+                            uploadingProductImage ? 'opacity-60 cursor-wait' : 'cursor-pointer'
+                          }`}
                         >
                           <ImagePlus className="w-4 h-4" />
-                          Carregar Foto
+                          {uploadingProductImage ? 'A enviar imagem...' : 'Carregar Foto'}
                           <input
                             id="product-image-upload"
                             type="file"
                             accept="image/*"
+                            disabled={uploadingProductImage}
                             onChange={handleUploadProductImage}
                             className="hidden"
                           />
@@ -1340,10 +1354,14 @@ export const MerchantDashboardPage: React.FC = () => {
                   <div className="pt-2">
                     <button
                       type="submit"
-                      disabled={savingProduct}
+                      disabled={savingProduct || uploadingProductImage}
                       className="min-h-[44px] w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-sm font-semibold disabled:opacity-50"
                     >
-                      {savingProduct ? 'A guardar...' : 'Guardar produto'}
+                      {savingProduct
+                        ? 'A guardar...'
+                        : uploadingProductImage
+                          ? 'A enviar imagem...'
+                          : 'Guardar produto'}
                     </button>
                   </div>
                 </form>
@@ -1389,6 +1407,8 @@ export const MerchantDashboardPage: React.FC = () => {
                               <img
                                 src={p.imageUrls![0]}
                                 alt={p.name}
+                                loading="lazy"
+                                decoding="async"
                                 className="w-full h-full object-cover"
                               />
                             ) : (
@@ -1503,6 +1523,8 @@ export const MerchantDashboardPage: React.FC = () => {
                                     <img
                                       src={p.imageUrls![0]}
                                       alt={p.name}
+                                      loading="lazy"
+                                      decoding="async"
                                       className="w-full h-full object-cover"
                                     />
                                   ) : (
@@ -1857,6 +1879,8 @@ export const MerchantDashboardPage: React.FC = () => {
                                   <img
                                     src={item.imageUrl}
                                     alt={item.productName}
+                                    loading="lazy"
+                                    decoding="async"
                                     className="w-full h-full object-cover"
                                   />
                                 ) : (

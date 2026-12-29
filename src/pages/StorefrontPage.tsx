@@ -9,6 +9,8 @@ import {
   serverTimestamp,
   setDoc,
   where,
+  type DocumentData,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import {
   AlertTriangle,
@@ -31,7 +33,7 @@ import {
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { useAuth } from '../context/AuthContext';
-import { fetchStorePortfolio } from '../services/firestoreService';
+import { fetchStorePortfolio, fetchStoreProductsPage } from '../services/firestoreService';
 import {
   DEFAULT_CATEGORIES,
   getServiceProfessionName,
@@ -60,7 +62,7 @@ import {
   isSafeImageUrl,
   sanitizePublicStoreDescription,
 } from '../utils/format';
-import { ProductCard } from '../components/ProductCard';
+import { ProductCard, ProductGridSkeleton } from '../components/ProductCard';
 import { StoreBannerFallback, StoreLogoFallback } from '../components/StoreMediaFallback';
 
 export const StorefrontPage: React.FC = () => {
@@ -72,6 +74,15 @@ export const StorefrontPage: React.FC = () => {
   const [portfolio, setPortfolio] = useState<ServicePortfolioItem[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [loadingMoreProducts, setLoadingMoreProducts] = useState(false);
+  const [productsCursor, setProductsCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(
+    null
+  );
+  const [hasMoreProducts, setHasMoreProducts] = useState(false);
+  const [productsError, setProductsError] = useState<string | null>(null);
+  const [productsIndexUrl, setProductsIndexUrl] = useState<string | null>(null);
+  const [demoVisibleCount, setDemoVisibleCount] = useState(12);
   const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
   const [lightboxItem, setLightboxItem] = useState<ServicePortfolioItem | null>(null);
 
@@ -85,21 +96,34 @@ export const StorefrontPage: React.FC = () => {
   const isDemo = isDemoStoreSlug(storeSlug);
   const isInclucomerceDemo = storeSlug?.toLowerCase() === INCLUCOMERCE_SLUG;
 
+  const STORE_PAGE_SIZE = 12;
+
   useEffect(() => {
     if (!storeSlug) return;
     let active = true;
 
     async function load() {
       setLoading(true);
+      setProductsLoading(true);
+      setLoadingMoreProducts(false);
+      setProducts([]);
+      setProductsCursor(null);
+      setHasMoreProducts(false);
+      setProductsError(null);
+      setProductsIndexUrl(null);
+      setDemoVisibleCount(STORE_PAGE_SIZE);
       setUnavailableReason(null);
 
       const demoStore = getDemoStoreBySlug(storeSlug);
       if (demoStore) {
+        const allDemo = demoStore.slug === INCLUCOMERCE_SLUG ? INCLUCOMERCE_PRODUCTS : [];
         setStore(demoStore);
-        setProducts(demoStore.slug === INCLUCOMERCE_SLUG ? INCLUCOMERCE_PRODUCTS : []);
+        setProducts(allDemo.slice(0, STORE_PAGE_SIZE));
+        setHasMoreProducts(allDemo.length > STORE_PAGE_SIZE);
         setPortfolio(getDemoPortfolioByStoreSlug(demoStore.slug));
         setReviews(demoStore.slug === INCLUCOMERCE_SLUG ? INCLUCOMERCE_REVIEWS : []);
         setLoading(false);
+        setProductsLoading(false);
         return;
       }
 
@@ -109,27 +133,30 @@ export const StorefrontPage: React.FC = () => {
         if (!snap.exists()) {
           setStore(null);
           setUnavailableReason('Esta loja ou prestador não foi encontrado no MEGABAZZAR.');
+          setLoading(false);
+          setProductsLoading(false);
           return;
         }
         const loadedStore = { id: snap.id, ...(snap.data() as Omit<Store, 'id'>) };
         setStore(loadedStore);
+        setLoading(false);
 
-        const [prodsSnap, revsSnap, portfolioItems] = await Promise.all([
-          getDocs(
-            query(
-              collection(db, 'products'),
-              where('storeId', '==', loadedStore.slug),
-              where('isActive', '==', true)
-            )
-          ),
+        const [firstPage, revsSnap, portfolioItems] = await Promise.all([
+          fetchStoreProductsPage({
+            storeId: loadedStore.slug,
+            pageSize: STORE_PAGE_SIZE,
+            cursor: null,
+          }),
           getDocs(query(collection(db, 'reviews'), where('storeId', '==', loadedStore.slug))),
           fetchStorePortfolio(loadedStore.slug),
         ]);
 
         if (!active) return;
-        setProducts(
-          prodsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
-        );
+        setProducts(firstPage.products);
+        setProductsCursor(firstPage.lastDoc);
+        setHasMoreProducts(firstPage.hasMore);
+        setProductsError(firstPage.error);
+        setProductsIndexUrl(firstPage.indexUrl);
         setPortfolio(portfolioItems);
         setReviews(
           revsSnap.docs
@@ -142,10 +169,14 @@ export const StorefrontPage: React.FC = () => {
           setUnavailableReason(
             'Esta loja está temporariamente indisponível (pendente de aprovação ou assinatura expirada).'
           );
+          setLoading(false);
         }
         console.warn('Storefront load:', err);
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+          setProductsLoading(false);
+        }
       }
     }
     void load();
@@ -153,6 +184,40 @@ export const StorefrontPage: React.FC = () => {
       active = false;
     };
   }, [storeSlug]);
+
+  const handleLoadMoreProducts = async () => {
+    if (!store || loadingMoreProducts || !hasMoreProducts) return;
+
+    if (isDemo) {
+      const allDemo = store.slug === INCLUCOMERCE_SLUG ? INCLUCOMERCE_PRODUCTS : [];
+      const nextCount = demoVisibleCount + STORE_PAGE_SIZE;
+      setDemoVisibleCount(nextCount);
+      setProducts(allDemo.slice(0, nextCount));
+      setHasMoreProducts(allDemo.length > nextCount);
+      return;
+    }
+
+    setLoadingMoreProducts(true);
+    setProductsError(null);
+    try {
+      const nextPage = await fetchStoreProductsPage({
+        storeId: store.slug,
+        pageSize: STORE_PAGE_SIZE,
+        cursor: productsCursor,
+      });
+      setProducts((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const uniqueNext = nextPage.products.filter((item) => !seen.has(item.id));
+        return [...prev, ...uniqueNext];
+      });
+      setProductsCursor(nextPage.lastDoc);
+      setHasMoreProducts(nextPage.hasMore);
+      if (nextPage.error) setProductsError(nextPage.error);
+      if (nextPage.indexUrl) setProductsIndexUrl(nextPage.indexUrl);
+    } finally {
+      setLoadingMoreProducts(false);
+    }
+  };
 
   const filteredProducts = useMemo(() => {
     const q = storeSearch.trim().toLowerCase();
@@ -523,12 +588,13 @@ export const StorefrontPage: React.FC = () => {
           </section>
         )}
 
-        {(products.length > 0 || store.storeType !== 'SERVICES') && (
+        {(productsLoading || products.length > 0 || productsError || store.storeType !== 'SERVICES') && (
           <section>
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
               <div>
                 <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-                  Catálogo da Loja ({filteredProducts.length})
+                  Catálogo da Loja
+                  {!productsLoading && ` (${filteredProducts.length}${hasMoreProducts ? '+' : ''})`}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Pagamento directo via M-Pesa, e-Mola, mKesh ou na entrega.
@@ -584,7 +650,31 @@ export const StorefrontPage: React.FC = () => {
               </div>
             </div>
 
-            {products.length === 0 ? (
+            {productsError && (
+              <div className="mt-6 rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4 text-sm text-amber-900 dark:text-amber-200 space-y-2">
+                <p className="font-semibold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  {productsError}
+                </p>
+                {productsIndexUrl && (
+                  <p className="text-xs break-all">
+                    Cria o índice composto no Firestore através deste link:{' '}
+                    <a
+                      href={productsIndexUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline font-semibold text-amber-950 dark:text-amber-100"
+                    >
+                      {productsIndexUrl}
+                    </a>
+                  </p>
+                )}
+              </div>
+            )}
+
+            {productsLoading ? (
+              <ProductGridSkeleton count={8} />
+            ) : products.length === 0 && !productsError ? (
               <div className="mt-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-3">
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                   Esta loja ainda não tem produtos publicados.
@@ -616,34 +706,61 @@ export const StorefrontPage: React.FC = () => {
                   </Link>
                 </div>
               </div>
-            ) : filteredProducts.length === 0 ? (
+            ) : filteredProducts.length === 0 && !productsError ? (
               <div className="mt-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-3">
                 <p className="text-sm text-slate-500 dark:text-slate-400">
-                  Nenhum produto encontrado nesta loja com os filtros actuais.
+                  Nenhum produto encontrado nos artigos carregados com os filtros actuais.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStoreSearch('');
-                    setSubFilter('all');
-                  }}
-                  className="inline-flex items-center px-4 py-2 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-xs font-semibold"
-                >
-                  Limpar filtros
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStoreSearch('');
+                      setSubFilter('all');
+                    }}
+                    className="inline-flex items-center px-4 py-2 min-h-[44px] rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-xs font-semibold"
+                  >
+                    Limpar filtros
+                  </button>
+                  {hasMoreProducts && (
+                    <button
+                      type="button"
+                      disabled={loadingMoreProducts}
+                      onClick={() => void handleLoadMoreProducts()}
+                      className="inline-flex items-center px-4 py-2 min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold disabled:opacity-50"
+                    >
+                      {loadingMoreProducts ? 'A carregar...' : 'Ver mais produtos'}
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
-              <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
-                {filteredProducts.map((p) => {
-                  const subLabel =
-                    'subcategoryLabel' in p
-                      ? (p as { subcategoryLabel?: string }).subcategoryLabel
-                      : undefined;
-                  return (
-                    <ProductCard key={p.id} product={p} categoryName={subLabel || categoryName} />
-                  );
-                })}
-              </div>
+              <>
+                <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
+                  {filteredProducts.map((p) => {
+                    const subLabel =
+                      'subcategoryLabel' in p
+                        ? (p as { subcategoryLabel?: string }).subcategoryLabel
+                        : undefined;
+                    return (
+                      <ProductCard key={p.id} product={p} categoryName={subLabel || categoryName} />
+                    );
+                  })}
+                </div>
+                {loadingMoreProducts && <ProductGridSkeleton count={4} />}
+                {hasMoreProducts && (
+                  <div className="mt-8 flex justify-center">
+                    <button
+                      type="button"
+                      disabled={loadingMoreProducts}
+                      onClick={() => void handleLoadMoreProducts()}
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-3 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 hover:bg-[#112C52] dark:hover:bg-orange-600 text-white text-sm font-semibold transition-colors disabled:opacity-60"
+                    >
+                      {loadingMoreProducts ? 'A carregar mais produtos...' : 'Ver mais produtos'}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </section>
         )}

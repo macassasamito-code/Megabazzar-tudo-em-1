@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LayoutDashboard, MapPin, Search, Store as StoreIcon, Wrench } from 'lucide-react';
-import { fetchPublicActiveStoresAndProducts } from '../services/firestoreService';
+import { fetchPublicActiveStores } from '../services/firestoreService';
 import {
   DEFAULT_CATEGORIES,
   getServiceProfessionName,
@@ -35,8 +35,8 @@ export const StoresDirectoryPage: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    fetchPublicActiveStoresAndProducts()
-      .then(({ stores: s }) => {
+    fetchPublicActiveStores()
+      .then((s) => {
         if (active) setLiveStores(s);
       })
       .catch((err) => console.warn('Stores directory load notice:', err))
@@ -188,6 +188,7 @@ export const StoresDirectoryPage: React.FC = () => {
                       src={store.bannerUrl}
                       alt={store.name}
                       referrerPolicy="no-referrer"
+                      loading="lazy"
                       className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   ) : (
@@ -206,6 +207,7 @@ export const StoresDirectoryPage: React.FC = () => {
                           src={store.logoUrl}
                           alt={store.name}
                           referrerPolicy="no-referrer"
+                          loading="lazy"
                           className="w-full h-full object-cover"
                         />
                       ) : (
