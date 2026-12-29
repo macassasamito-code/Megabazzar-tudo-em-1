@@ -24,6 +24,7 @@ import {
   saveMerchantRegistrationDraft,
   submitSubscriptionPaymentProof,
 } from '../services/firestoreService';
+import { uploadStoreMediaToStorage } from '../services/storageService';
 import {
   DEFAULT_CATEGORIES,
   MOZAMBIQUE_PROVINCES,
@@ -662,11 +663,13 @@ export const MerchantRegisterPage: React.FC = () => {
 
   const handleUploadBanner = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     try {
       setError(null);
-      const compressed = await compressImageFile(file, 1100, 0.72, 240000);
-      setBannerUrl(compressed);
+      const slugForPath = slugifyStore(businessName || firebaseUser?.uid || 'nova-loja');
+      const downloadUrl = await uploadStoreMediaToStorage(slugForPath, 'banner', file);
+      setBannerUrl(downloadUrl);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao processar a imagem de capa.');
     }
@@ -674,11 +677,13 @@ export const MerchantRegisterPage: React.FC = () => {
 
   const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     try {
       setError(null);
-      const compressed = await compressImageFile(file, 400, 0.75, 160000);
-      setLogoUrl(compressed);
+      const slugForPath = slugifyStore(businessName || firebaseUser?.uid || 'nova-loja');
+      const downloadUrl = await uploadStoreMediaToStorage(slugForPath, 'logo', file);
+      setLogoUrl(downloadUrl);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao processar o logótipo.');
     }

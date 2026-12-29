@@ -97,19 +97,15 @@ function sanitizePathSegment(value: string): string {
   return cleaned || 'loja';
 }
 
-/**
- * Compresses and uploads a new product image to Firebase Storage,
- * returning only the public download URL to save in Firestore `imageUrls`.
- * Existing base64 product documents remain completely untouched.
- */
-export async function uploadProductImageToStorage(
-  storeSlug: string,
-  file: File
+async function uploadCompressedImage(
+  storageFolder: string,
+  file: File,
+  maxWidth: number,
+  quality: number
 ): Promise<string> {
-  const compressedBlob = await compressImageToBlob(file, 1000, 0.8);
-  const safeSlug = sanitizePathSegment(storeSlug);
+  const compressedBlob = await compressImageToBlob(file, maxWidth, quality);
   const uniqueName = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
-  const storagePath = `products/${safeSlug}/${uniqueName}`;
+  const storagePath = `${storageFolder}/${uniqueName}`;
 
   try {
     const storage = getStorage(getApp());
@@ -123,4 +119,44 @@ export async function uploadProductImageToStorage(
     console.error('Firebase Storage upload error:', error);
     throw new Error(getFriendlyStorageError(error));
   }
+}
+
+/**
+ * Compresses and uploads a new product image to Firebase Storage,
+ * returning only the public download URL to save in Firestore `imageUrls`.
+ * Existing base64 product documents remain completely untouched.
+ */
+export async function uploadProductImageToStorage(
+  storeSlug: string,
+  file: File
+): Promise<string> {
+  return uploadCompressedImage(`products/${sanitizePathSegment(storeSlug)}`, file, 1000, 0.8);
+}
+
+/**
+ * Uploads a new store logo or banner image to Firebase Storage, returning its URL.
+ */
+export async function uploadStoreMediaToStorage(
+  storeSlug: string,
+  kind: 'logo' | 'banner',
+  file: File
+): Promise<string> {
+  const maxWidth = kind === 'logo' ? 400 : 1100;
+  const quality = kind === 'logo' ? 0.78 : 0.75;
+  return uploadCompressedImage(
+    `stores/${sanitizePathSegment(storeSlug)}/${kind}`,
+    file,
+    maxWidth,
+    quality
+  );
+}
+
+/**
+ * Uploads a new service portfolio photo to Firebase Storage, returning its URL.
+ */
+export async function uploadPortfolioImageToStorage(
+  storeSlug: string,
+  file: File
+): Promise<string> {
+  return uploadCompressedImage(`portfolio/${sanitizePathSegment(storeSlug)}`, file, 900, 0.78);
 }

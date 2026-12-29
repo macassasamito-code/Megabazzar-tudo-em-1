@@ -1,6 +1,14 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore, initializeFirestore, type Firestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCX1Hw-Gc55AbsBNbap6M9WcUyChmLopV4",
@@ -16,9 +24,16 @@ const app = initializeApp(firebaseConfig);
 
 function createFirestoreInstance(): Firestore {
   try {
-    return initializeFirestore(app, { experimentalForceLongPolling: true });
+    return initializeFirestore(app, {
+      experimentalAutoDetectLongPolling: true,
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    });
   } catch {
-    return getFirestore(app);
+    try {
+      return initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+    } catch {
+      return getFirestore(app);
+    }
   }
 }
 
@@ -103,4 +118,3 @@ export async function testFirestoreConnection(): Promise<boolean> {
   }
 }
 
-void testFirestoreConnection();

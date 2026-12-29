@@ -57,7 +57,11 @@ import {
   savePortfolioItem,
   saveProduct,
 } from '../services/firestoreService';
-import { uploadProductImageToStorage } from '../services/storageService';
+import {
+  uploadPortfolioImageToStorage,
+  uploadProductImageToStorage,
+  uploadStoreMediaToStorage,
+} from '../services/storageService';
 import {
   DEFAULT_CATEGORIES,
   DELIVERY_STATUS_LABELS,
@@ -666,10 +670,11 @@ export const MerchantDashboardPage: React.FC = () => {
 
   const handleUploadPortfolioImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     try {
-      const compressed = await compressImageFile(file, 900, 0.75, 220000);
-      setPortImage(compressed);
+      const downloadUrl = await uploadPortfolioImageToStorage(merchantStore.slug, file);
+      setPortImage(downloadUrl);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Erro ao carregar foto do portfólio.');
     }
@@ -2418,6 +2423,8 @@ export const MerchantDashboardPage: React.FC = () => {
                       <img
                         src={sLogo}
                         alt="Logótipo"
+                        loading="lazy"
+                        decoding="async"
                         className="w-14 h-14 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
                       />
                     )}
@@ -2430,9 +2437,14 @@ export const MerchantDashboardPage: React.FC = () => {
                         className="hidden"
                         onChange={async (e) => {
                           const f = e.target.files?.[0];
+                          e.target.value = '';
                           if (!f) return;
-                          const url = await compressImageFile(f, 400, 0.75, 160000);
-                          setSLogo(url);
+                          try {
+                            const url = await uploadStoreMediaToStorage(merchantStore.slug, 'logo', f);
+                            setSLogo(url);
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Erro ao enviar o logótipo.');
+                          }
                         }}
                       />
                     </label>
@@ -2448,6 +2460,8 @@ export const MerchantDashboardPage: React.FC = () => {
                       <img
                         src={sBanner}
                         alt="Capa"
+                        loading="lazy"
+                        decoding="async"
                         className="w-24 h-14 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
                       />
                     )}
@@ -2460,9 +2474,14 @@ export const MerchantDashboardPage: React.FC = () => {
                         className="hidden"
                         onChange={async (e) => {
                           const f = e.target.files?.[0];
+                          e.target.value = '';
                           if (!f) return;
-                          const url = await compressImageFile(f, 1100, 0.72, 240000);
-                          setSBanner(url);
+                          try {
+                            const url = await uploadStoreMediaToStorage(merchantStore.slug, 'banner', f);
+                            setSBanner(url);
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Erro ao enviar a capa.');
+                          }
                         }}
                       />
                     </label>

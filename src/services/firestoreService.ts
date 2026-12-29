@@ -1595,27 +1595,103 @@ function isMissingIndexError(error: unknown): boolean {
   );
 }
 
+const PUBLIC_CATALOG_CACHE_TTL_MS = 2 * 60 * 1000;
+
+let cachedStores: { data: Store[]; ts: number } | null = null;
+let inFlightStoresPromise: Promise<Store[]> | null = null;
+let cachedHomeProducts: {
+  byStore: Record<string, { products: Product[]; hasMore: boolean }>;
+  ts: number;
+} | null = null;
+
+export function getCachedPublicStores(): { data: Store[]; isFresh: boolean } | null {
+  if (!cachedStores) return null;
+  return {
+    data: cachedStores.data,
+    isFresh: Date.now() - cachedStores.ts < PUBLIC_CATALOG_CACHE_TTL_MS,
+  };
+}
+
+export function getCachedHomeProducts(): {
+  byStore: Record<string, { products: Product[]; hasMore: boolean }>;
+  isFresh: boolean;
+} | null {
+  if (!cachedHomeProducts) return null;
+  return {
+    byStore: cachedHomeProducts.byStore,
+    isFresh: Date.now() - cachedHomeProducts.ts < PUBLIC_CATALOG_CACHE_TTL_MS,
+  };
+}
+
+export function isBazzarMzStore(store: Pick<Store, 'slug' | 'name'>): boolean {
+  const slug = (store.slug || '').toLowerCase();
+  const name = (store.name || '').toLowerCase();
+  if (slug.includes('bazzar-mz') || slug.includes('bazzarmz') || name.includes('bazzar mz')) {
+    return true;
+  }
+  return (
+    (slug.includes('bazzar') && !slug.includes('megabazzar')) ||
+    (name.includes('bazzar') && !name.includes('megabazzar'))
+  );
+}
+
+export function prioritizeFeaturedStores(stores: Store[]): Store[] {
+  return [...stores].sort((a, b) => {
+    const rank = (s: Store) => (isBazzarMzStore(s) ? 0 : s.featured ? 1 : 2);
+    const diff = rank(a) - rank(b);
+    if (diff !== 0) return diff;
+    return 0;
+  });
+}
+
 /**
  * Fetches ONLY public active stores (zero product reads).
+ * Reuses a 2-minute in-memory cache and deduplicates concurrent requests.
  */
-export async function fetchPublicActiveStores(): Promise<Store[]> {
+export async function fetchPublicActiveStores(options?: {
+  forceRefresh?: boolean;
+}): Promise<Store[]> {
+  if (
+    !options?.forceRefresh &&
+    cachedStores &&
+    Date.now() - cachedStores.ts < PUBLIC_CATALOG_CACHE_TTL_MS
+  ) {
+    return cachedStores.data;
+  }
+  if (!options?.forceRefresh && inFlightStoresPromise) {
+    return inFlightStoresPromise;
+  }
+
   const storesQuery = query(
     collection(db, 'stores'),
     where('status', '==', 'APPROVED'),
     where('subscriptionStatus', '==', 'ACTIVE'),
     limit(150)
   );
-  const storesSnap = await getDocs(storesQuery).catch((error) =>
-    handleFirestoreError(error, OperationType.LIST, 'stores')
-  );
-  const nowMs = Date.now();
-  return storesSnap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))
-    .filter((s) => {
-      if (!s.subscriptionExpiresAt) return true;
-      const expMs = new Date(s.subscriptionExpiresAt).getTime();
-      return Number.isNaN(expMs) || expMs > nowMs;
+
+  const request = getDocs(storesQuery)
+    .then((storesSnap) => {
+      const nowMs = Date.now();
+      const filtered = storesSnap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))
+        .filter((s) => {
+          if (!s.subscriptionExpiresAt) return true;
+          const expMs = new Date(s.subscriptionExpiresAt).getTime();
+          return Number.isNaN(expMs) || expMs > nowMs;
+        });
+      const stores = prioritizeFeaturedStores(filtered);
+      cachedStores = { data: stores, ts: Date.now() };
+      return stores;
+    })
+    .catch((error) => handleFirestoreError(error, OperationType.LIST, 'stores'))
+    .finally(() => {
+      if (inFlightStoresPromise === request) {
+        inFlightStoresPromise = null;
+      }
     });
+
+  inFlightStoresPromise = request;
+  return request;
 }
 
 /**
@@ -1675,38 +1751,63 @@ export async function fetchStoreProductsPage(params: {
 
 /**
  * Fetches at most `perStoreLimit` (default 6) active products per store for HomePage.
- * Never reads all products of all stores at once.
+ * Uses bounded concurrency so long-polling requests do not queue all at once, streams
+ * each store via `onStoreLoaded` as soon as it arrives, and caches successful results
+ * in memory for 2 minutes. Never reads all products of all stores at once.
  */
 export async function fetchHomeProductsByStore(
   stores: Store[],
-  perStoreLimit = 6
+  perStoreLimit = 6,
+  options?: {
+    concurrency?: number;
+    onStoreLoaded?: (
+      storeSlug: string,
+      data: { products: Product[]; hasMore: boolean },
+      meta: { indexUrl: string | null; error: string | null }
+    ) => void;
+  }
 ): Promise<HomeStoreProductsResult> {
   if (stores.length === 0) {
     return { byStore: {}, indexUrl: null, error: null };
   }
 
+  const concurrency = Math.max(1, Math.min(options?.concurrency ?? 3, stores.length));
   const byStore: Record<string, { products: Product[]; hasMore: boolean }> = {};
   let indexUrl: string | null = null;
   let error: string | null = null;
+  let nextIndex = 0;
 
-  const results = await Promise.allSettled(
-    stores.map(async (store) => {
-      const result = await fetchStoreProductsPage({
-        storeId: store.slug,
-        pageSize: perStoreLimit,
-        cursor: null,
-      });
-      return { slug: store.slug, result };
-    })
-  );
-
-  for (const entry of results) {
-    if (entry.status === 'fulfilled') {
-      const { slug, result } = entry.value;
-      byStore[slug] = { products: result.products, hasMore: result.hasMore };
-      if (!indexUrl && result.indexUrl) indexUrl = result.indexUrl;
-      if (!error && result.error) error = result.error;
+  async function worker() {
+    while (nextIndex < stores.length) {
+      const idx = nextIndex++;
+      const store = stores[idx];
+      try {
+        const result = await fetchStoreProductsPage({
+          storeId: store.slug,
+          pageSize: perStoreLimit,
+          cursor: null,
+        });
+        const entry = { products: result.products, hasMore: result.hasMore };
+        byStore[store.slug] = entry;
+        if (!indexUrl && result.indexUrl) indexUrl = result.indexUrl;
+        if (!error && result.error) error = result.error;
+        options?.onStoreLoaded?.(store.slug, entry, {
+          indexUrl: result.indexUrl,
+          error: result.error,
+        });
+      } catch {
+        // Keep streaming remaining stores even if one fails
+      }
     }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+  if (!error) {
+    cachedHomeProducts = {
+      byStore: { ...(cachedHomeProducts?.byStore || {}), ...byStore },
+      ts: Date.now(),
+    };
   }
 
   return { byStore, indexUrl, error };

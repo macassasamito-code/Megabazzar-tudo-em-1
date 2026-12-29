@@ -31,6 +31,8 @@ import {
   fetchHomeProductsByStore,
   fetchPaginatedCatalogProducts,
   fetchPublicActiveStores,
+  getCachedHomeProducts,
+  getCachedPublicStores,
 } from '../services/firestoreService';
 import {
   DEFAULT_CATEGORIES,
@@ -71,13 +73,17 @@ type QuickLineFilter =
 export const HomePage: React.FC = () => {
   const { platformSettings, merchantStore } = useAuth();
   const isPendingStore = merchantStore?.status === 'PENDING_APPROVAL';
-  const [liveStores, setLiveStores] = useState<Store[]>([]);
+  const [liveStores, setLiveStores] = useState<Store[]>(
+    () => getCachedPublicStores()?.data || []
+  );
   const [homeProductsByStore, setHomeProductsByStore] = useState<
     Record<string, { products: Product[]; hasMore: boolean }>
-  >({});
+  >(() => getCachedHomeProducts()?.byStore || {});
   const [homeIndexUrl, setHomeIndexUrl] = useState<string | null>(null);
   const [homeProductsError, setHomeProductsError] = useState<string | null>(null);
-  const [homeProductsLoading, setHomeProductsLoading] = useState(true);
+  const [homeProductsLoading, setHomeProductsLoading] = useState(
+    () => !getCachedHomeProducts()?.isFresh
+  );
 
   const [filteredLiveProducts, setFilteredLiveProducts] = useState<Product[]>([]);
   const [filteredCursor, setFilteredCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(
@@ -91,7 +97,7 @@ export const HomePage: React.FC = () => {
 
   const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
   const [promotions, setPromotions] = useState<PromotionBanner[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedPublicStores());
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchTerm, setSearchTerm] = useState(() => searchParams.get('q') || '');
@@ -102,7 +108,15 @@ export const HomePage: React.FC = () => {
   const [sortBy, setSortBy] = useState<CatalogSort>('featured');
 
   const HOME_PER_STORE_LIMIT = 6;
+  const HOME_INITIAL_STORES = 4;
   const CATALOG_PAGE_SIZE = 12;
+
+  const [loadedStoresLimit, setLoadedStoresLimit] = useState<number>(() => {
+    const cached = getCachedHomeProducts();
+    const count = cached ? Object.keys(cached.byStore).length : 0;
+    return Math.max(HOME_INITIAL_STORES, count);
+  });
+  const [loadingMoreStores, setLoadingMoreStores] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(searchTerm), 300);
@@ -139,49 +153,78 @@ export const HomePage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
-  // Step 1: Load ONLY active stores, categories & promotions (zero bulk product reads)
+  // Step 1: Load categories, promotions, stores & per-store products without blocking each other.
+  // Reuses 2-minute in-memory cache so returning to / renders instantaneously.
   useEffect(() => {
     let active = true;
-    async function loadInitial() {
+
+    // Non-blocking background refresh for optional categories & promotions
+    getDocs(query(collection(db, 'categories'), where('active', '==', true)))
+      .then((catsSnap) => {
+        if (!active || catsSnap.empty) return;
+        const loaded = catsSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) }))
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+        setCategories(loaded);
+      })
+      .catch(() => undefined);
+
+    getDocs(query(collection(db, 'promotions'), where('active', '==', true)))
+      .then((promoSnap) => {
+        if (!active || promoSnap.empty) return;
+        setPromotions(
+          promoSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PromotionBanner, 'id'>) }))
+        );
+      })
+      .catch(() => undefined);
+
+    async function loadStoresAndStreamProducts() {
+      const cachedStoresEntry = getCachedPublicStores();
+      const cachedProductsEntry = getCachedHomeProducts();
+
+      if (cachedStoresEntry?.isFresh && cachedProductsEntry?.isFresh) {
+        setLiveStores(cachedStoresEntry.data);
+        setHomeProductsByStore(cachedProductsEntry.byStore);
+        setLoading(false);
+        setHomeProductsLoading(false);
+        return;
+      }
+
       try {
-        const [activeStores, catsSnap, promoSnap] = await Promise.all([
-          fetchPublicActiveStores().catch((err) => {
-            console.warn('Marketplace live stores fallback active:', err);
-            return [] as Store[];
-          }),
-          getDocs(query(collection(db, 'categories'), where('active', '==', true))).catch(
-            () => null
-          ),
-          getDocs(query(collection(db, 'promotions'), where('active', '==', true))).catch(
-            () => null
-          ),
-        ]);
+        const activeStores = await fetchPublicActiveStores({
+          forceRefresh: Boolean(cachedStoresEntry && !cachedStoresEntry.isFresh),
+        }).catch((err) => {
+          console.warn('Marketplace live stores fallback active:', err);
+          return cachedStoresEntry?.data || ([] as Store[]);
+        });
 
         if (!active) return;
         setLiveStores(activeStores);
+        setLoading(false);
 
-        if (catsSnap && !catsSnap.empty) {
-          const loaded = catsSnap.docs
-            .map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) }))
-            .sort((a, b) => a.sortOrder - b.sortOrder);
-          setCategories(loaded);
-        }
-
-        if (promoSnap && !promoSnap.empty) {
-          setPromotions(
-            promoSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PromotionBanner, 'id'>) }))
-          );
-        }
-
-        // Load at most 6 products per live store for the home view
         const productStores = activeStores.filter((s) => s.storeType !== 'SERVICES');
-        if (productStores.length > 0) {
-          const grouped = await fetchHomeProductsByStore(productStores, HOME_PER_STORE_LIMIT);
-          if (!active) return;
-          setHomeProductsByStore(grouped.byStore);
-          setHomeIndexUrl(grouped.indexUrl);
-          setHomeProductsError(grouped.error);
+        if (productStores.length === 0) {
+          setHomeProductsLoading(false);
+          return;
         }
+
+        // Prioritize Bazzar MZ and featured stores first, loading only the first batch initially
+        const initialBatch = productStores.slice(0, HOME_INITIAL_STORES);
+        setLoadedStoresLimit(initialBatch.length);
+
+        await fetchHomeProductsByStore(initialBatch, HOME_PER_STORE_LIMIT, {
+          concurrency: 3,
+          onStoreLoaded: (storeSlug, data, meta) => {
+            if (!active) return;
+            setHomeProductsByStore((prev) => ({ ...prev, [storeSlug]: data }));
+            if (meta.indexUrl) {
+              setHomeIndexUrl((prev) => prev || meta.indexUrl);
+            }
+            if (meta.error) {
+              setHomeProductsError((prev) => prev || meta.error);
+            }
+          },
+        });
       } finally {
         if (active) {
           setLoading(false);
@@ -189,11 +232,42 @@ export const HomePage: React.FC = () => {
         }
       }
     }
-    void loadInitial();
+
+    void loadStoresAndStreamProducts();
     return () => {
       active = false;
     };
   }, []);
+
+  const productStoresList = useMemo(
+    () => liveStores.filter((s) => s.storeType !== 'SERVICES'),
+    [liveStores]
+  );
+
+  const remainingHomeStoresCount = Math.max(0, productStoresList.length - loadedStoresLimit);
+
+  const handleLoadMoreStores = async () => {
+    if (loadingMoreStores || remainingHomeStoresCount <= 0) return;
+    const nextBatch = productStoresList.slice(
+      loadedStoresLimit,
+      loadedStoresLimit + HOME_INITIAL_STORES
+    );
+    if (nextBatch.length === 0) return;
+    setLoadingMoreStores(true);
+    try {
+      await fetchHomeProductsByStore(nextBatch, HOME_PER_STORE_LIMIT, {
+        concurrency: 3,
+        onStoreLoaded: (storeSlug, data, meta) => {
+          setHomeProductsByStore((prev) => ({ ...prev, [storeSlug]: data }));
+          if (meta.indexUrl) setHomeIndexUrl((prev) => prev || meta.indexUrl);
+          if (meta.error) setHomeProductsError((prev) => prev || meta.error);
+        },
+      });
+      setLoadedStoresLimit((prev) => prev + nextBatch.length);
+    } finally {
+      setLoadingMoreStores(false);
+    }
+  };
 
   // Combine real approved Firestore stores FIRST with the Inclucomerce showcase store
   const stores = useMemo<Store[]>(() => {
@@ -666,17 +740,21 @@ export const HomePage: React.FC = () => {
                 Produtos Físicos e Digitais
               </h2>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 tabular-nums">
-                {loading || homeProductsLoading || filteredLoading
-                  ? 'A sincronizar catálogo...'
+                {filteredLoading
+                  ? 'A pesquisar produtos...'
                   : hasActiveFilters
                     ? `${filteredLiveProducts.length + filteredDemoProducts.length}${filteredHasMore ? '+' : ''} ${
                         filteredLiveProducts.length + filteredDemoProducts.length === 1
                           ? 'oferta carregada'
                           : 'ofertas carregadas'
                       } · Pagamento directo ao vendedor`
-                    : `${totalHomeShownCount} ${
-                        totalHomeShownCount === 1 ? 'destaque' : 'destaques'
-                      } (até 6 por loja) · Pagamento directo ao vendedor`}
+                    : loading || homeProductsLoading
+                      ? `${totalHomeShownCount} ${
+                          totalHomeShownCount === 1 ? 'destaque' : 'destaques'
+                        } · A actualizar lojas...`
+                      : `${totalHomeShownCount} ${
+                          totalHomeShownCount === 1 ? 'destaque' : 'destaques'
+                        } (até 6 por loja) · Pagamento directo ao vendedor`}
               </p>
             </div>
 
@@ -777,7 +855,7 @@ export const HomePage: React.FC = () => {
             </div>
           )}
 
-          {loading || (hasActiveFilters ? filteredLoading : homeProductsLoading) ? (
+          {hasActiveFilters && filteredLoading ? (
             <ProductGridSkeleton count={8} />
           ) : hasActiveFilters ? (
             filteredLiveProducts.length === 0 && filteredDemoProducts.length === 0 ? (
@@ -938,6 +1016,37 @@ export const HomePage: React.FC = () => {
                   )}
                 </div>
               ))}
+
+              {(loading || homeProductsLoading || loadingMoreStores) && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    A carregar produtos das lojas...
+                  </p>
+                  <ProductGridSkeleton count={4} />
+                </div>
+              )}
+
+              {!loading && !homeProductsLoading && remainingHomeStoresCount > 0 && (
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    disabled={loadingMoreStores}
+                    onClick={() => void handleLoadMoreStores()}
+                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 transition-colors disabled:opacity-60"
+                  >
+                    {loadingMoreStores
+                      ? 'A carregar mais lojas...'
+                      : `Carregar mais lojas (${remainingHomeStoresCount})`}
+                  </button>
+                  <Link
+                    to="/lojas"
+                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-5 py-3 rounded-xl text-sm font-semibold text-orange-600 dark:text-orange-400 hover:underline whitespace-nowrap"
+                  >
+                    Ver todas as lojas
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              )}
 
               {/* Inclucomerce Showcase capped at 6 products */}
               <div
