@@ -34,6 +34,7 @@ import {
   Search,
   Settings,
   ShoppingBag,
+  Star,
   Trash2,
   Wallet,
   Wrench,
@@ -52,13 +53,16 @@ import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
+  MAX_FEATURED_PRODUCTS,
   deletePortfolioItem,
   deleteProduct,
   merchantUpdateOrderStatus,
   saveMerchantPaymentAccount,
   savePortfolioItem,
   saveProduct,
+  saveStoreFeaturedProducts,
 } from '../services/firestoreService';
+import { FeaturedProductsEditor } from '../components/FeaturedProductsEditor';
 import {
   uploadPortfolioImageToStorage,
   uploadProductImageToStorage,
@@ -263,6 +267,8 @@ export const MerchantDashboardPage: React.FC = () => {
   const [uploadingProductImage, setUploadingProductImage] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [featuredIds, setFeaturedIds] = useState<string[]>([]);
+  const [togglingFeaturedId, setTogglingFeaturedId] = useState<string | null>(null);
 
   const loadMerchantData = useCallback(async () => {
     if (!firebaseUser || !merchantStore) {
@@ -404,6 +410,11 @@ export const MerchantDashboardPage: React.FC = () => {
       setSEstTime(merchantStore.estimatedDeliveryTime || '');
       setSLogo(merchantStore.logoUrl || '');
       setSBanner(merchantStore.bannerUrl || '');
+      setFeaturedIds(
+        Array.isArray(merchantStore.featuredProductIds)
+          ? merchantStore.featuredProductIds.slice(0, MAX_FEATURED_PRODUCTS)
+          : []
+      );
     }
   }, [merchantStore]);
 
@@ -928,6 +939,44 @@ export const MerchantDashboardPage: React.FC = () => {
     } catch (err) {
       console.error('Erro ao guardar definições da loja:', err);
       notify(getFriendlyErrorMessage(err, 'Não foi possível guardar as definições da loja.'));
+    }
+  };
+
+  const handleToggleQuickFeatured = async (product: Product) => {
+    const isCurrentlyFeatured = featuredIds.includes(product.id);
+    if (!isCurrentlyFeatured) {
+      if (!product.isActive) {
+        notify('Activa o produto antes de o destacar na página inicial.');
+        return;
+      }
+      if (featuredIds.length >= MAX_FEATURED_PRODUCTS) {
+        notify(
+          `Limite atingido: só podes destacar até ${MAX_FEATURED_PRODUCTS} produtos. Remove um em Definições ou nesta lista.`
+        );
+        return;
+      }
+    }
+    const nextIds = isCurrentlyFeatured
+      ? featuredIds.filter((id) => id !== product.id)
+      : [...featuredIds, product.id];
+    setTogglingFeaturedId(product.id);
+    try {
+      const saved = await saveStoreFeaturedProducts(merchantStore.slug, nextIds);
+      setFeaturedIds(saved);
+      await refreshMerchantStore();
+      notify(
+        isCurrentlyFeatured
+          ? `"${product.name}" foi removido dos destaques da página inicial.`
+          : `"${product.name}" foi adicionado aos destaques (${saved.length}/${MAX_FEATURED_PRODUCTS}).`
+      );
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível actualizar o destaque do produto.'
+      );
+    } finally {
+      setTogglingFeaturedId(null);
     }
   };
 
@@ -1565,8 +1614,14 @@ export const MerchantDashboardPage: React.FC = () => {
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 line-clamp-2">
-                              {p.name}
+                            <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 line-clamp-2 flex items-start gap-1.5">
+                              {featuredIds.includes(p.id) && (
+                                <Star
+                                  className="w-4 h-4 text-amber-500 fill-amber-500 shrink-0 mt-0.5"
+                                  aria-label="Produto em destaque na página inicial"
+                                />
+                              )}
+                              <span>{p.name}</span>
                             </p>
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                               {PRODUCT_TYPE_LABELS[p.productType || 'PHYSICAL']} · {p.province || merchantStore.province}
@@ -1587,7 +1642,28 @@ export const MerchantDashboardPage: React.FC = () => {
                             </div>
                           </div>
                         </div>
-                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <button
+                            type="button"
+                            disabled={togglingFeaturedId === p.id}
+                            onClick={() => void handleToggleQuickFeatured(p)}
+                            className={`col-span-2 inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 rounded-lg border text-xs font-semibold transition-colors disabled:opacity-50 ${
+                              featuredIds.includes(p.id)
+                                ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                                : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${
+                                featuredIds.includes(p.id) ? 'fill-amber-500 text-amber-500' : ''
+                              }`}
+                            />
+                            {togglingFeaturedId === p.id
+                              ? 'A guardar...'
+                              : featuredIds.includes(p.id)
+                                ? 'Tirar destaque'
+                                : 'Destacar na página inicial'}
+                          </button>
                           <button
                             type="button"
                             onClick={() => openEditProductForm(p)}
@@ -1681,8 +1757,14 @@ export const MerchantDashboardPage: React.FC = () => {
                                   )}
                                 </div>
                                 <div className="min-w-0">
-                                  <p className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[220px]">
-                                    {p.name}
+                                  <p className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[220px] flex items-center gap-1.5">
+                                    {featuredIds.includes(p.id) && (
+                                      <Star
+                                        className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0"
+                                        aria-label="Produto em destaque na página inicial"
+                                      />
+                                    )}
+                                    <span className="truncate">{p.name}</span>
                                   </p>
                                   <p className="text-xs text-slate-500 dark:text-slate-400">
                                     {PRODUCT_TYPE_LABELS[p.productType || 'PHYSICAL']} · {p.categoryId}
@@ -1708,6 +1790,28 @@ export const MerchantDashboardPage: React.FC = () => {
                             </td>
                             <td className="py-3 px-4 text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={togglingFeaturedId === p.id}
+                                  onClick={() => void handleToggleQuickFeatured(p)}
+                                  title={
+                                    featuredIds.includes(p.id)
+                                      ? 'Tirar destaque da página inicial'
+                                      : 'Destacar na página inicial'
+                                  }
+                                  className={`inline-flex items-center gap-1 min-h-[44px] px-2.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 ${
+                                    featuredIds.includes(p.id)
+                                      ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/40'
+                                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                  }`}
+                                >
+                                  <Star
+                                    className={`w-3.5 h-3.5 ${
+                                      featuredIds.includes(p.id) ? 'fill-amber-500 text-amber-500' : ''
+                                    }`}
+                                  />
+                                  {featuredIds.includes(p.id) ? 'Tirar destaque' : 'Destacar'}
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => openEditProductForm(p)}
@@ -2768,10 +2872,11 @@ export const MerchantDashboardPage: React.FC = () => {
 
           {/* TAB 5: STORE SETTINGS */}
           {tab === 'definicoes' && (
-            <form
-              onSubmit={handleSaveStoreSettings}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5"
-            >
+            <div className="space-y-6">
+              <form
+                onSubmit={handleSaveStoreSettings}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5"
+              >
               <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
                 Definições da Loja
               </h2>
@@ -3188,7 +3293,18 @@ export const MerchantDashboardPage: React.FC = () => {
               >
                 Guardar Definições da Loja
               </button>
-            </form>
+              </form>
+
+              <FeaturedProductsEditor
+                store={{ ...merchantStore, featuredProductIds: featuredIds }}
+                products={products}
+                onSaved={async (saved) => {
+                  setFeaturedIds(saved);
+                  await refreshMerchantStore();
+                  notify('Prioridades de produtos em destaque guardadas com sucesso.');
+                }}
+              />
+            </div>
           )}
 
           {/* TAB 6: SUBSCRIPTION & MANUAL PAYMENT CONFIRMATION */}

@@ -112,7 +112,7 @@ service cloud.firestore {
           'serviceRateLabel', 'serviceExperience', 'openingHours', 'pickupEnabled',
           'localDeliveryEnabled', 'deliveryFee', 'deliveryAreas',
           'estimatedDeliveryTime', 'status', 'subscriptionStatus',
-          'subscriptionExpiresAt', 'featured', 'createdAt', 'updatedAt'
+          'subscriptionExpiresAt', 'featured', 'featuredProductIds', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && isNonEmptyString(data.name, 100)
@@ -141,6 +141,7 @@ service cloud.firestore {
         && data.subscriptionStatus in ['PENDING_PAYMENT', 'UNDER_REVIEW', 'ACTIVE', 'REJECTED', 'EXPIRED', 'SUSPENDED']
         && isOptionalString(data, 'subscriptionExpiresAt', 40)
         && data.featured is bool
+        && (!('featuredProductIds' in data) || isValidStringArray(data.featuredProductIds, 6))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -696,7 +697,7 @@ service cloud.firestore {
               'contactEmail', 'whatsapp', 'province', 'city', 'location',
               'category', 'storeType', 'serviceCategory', 'serviceRateLabel',
               'serviceExperience', 'openingHours', 'pickupEnabled', 'localDeliveryEnabled',
-              'deliveryFee', 'deliveryAreas', 'estimatedDeliveryTime', 'updatedAt'
+              'deliveryFee', 'deliveryAreas', 'estimatedDeliveryTime', 'featuredProductIds', 'updatedAt'
             ])
           ) ||
           (

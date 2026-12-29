@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpen, Check, Heart, Package, ShoppingCart } from 'lucide-react';
+import { BookOpen, Check, Heart, Package, ShoppingCart, Star } from 'lucide-react';
 import type { Product } from '../types/megabazzar';
 import { formatMZN, getProductSlugOrId, isSafeImageUrl } from '../utils/format';
 import { useCart } from '../context/CartContext';
@@ -10,9 +10,14 @@ import { isDemoProductId } from '../data/inclucomerceDemo';
 interface ProductCardProps {
   product: Product;
   categoryName?: string;
+  isFeaturedPriority?: boolean;
 }
 
-export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName }) => {
+export const ProductCard: React.FC<ProductCardProps> = ({
+  product,
+  categoryName,
+  isFeaturedPriority = false,
+}) => {
   const { addToCart } = useCart();
   const { firebaseUser, profile, toggleFavoriteProduct } = useAuth();
   const navigate = useNavigate();
@@ -97,6 +102,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName 
             </div>
           )}
         </Link>
+
+        {isFeaturedPriority && (
+          <span className="pointer-events-none absolute top-2 left-2 sm:top-3 sm:left-3 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/95 text-white text-[10px] sm:text-[11px] font-bold shadow-sm">
+            <Star className="w-3 h-3 fill-white text-white shrink-0" />
+            Destaque
+          </span>
+        )}
 
         <button
           type="button"

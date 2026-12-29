@@ -98,6 +98,7 @@ export interface Store {
   subscriptionStatus: SubscriptionStatus;
   subscriptionExpiresAt?: string | Timestamp | Date | number;
   featured: boolean;
+  featuredProductIds?: string[];
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

@@ -29,6 +29,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Star,
   Store as StoreIcon,
   Tag,
   Trash2,
@@ -87,6 +88,7 @@ import {
   isSafeImageUrl,
 } from '../utils/format';
 import { isDemoStoreSlug } from '../data/inclucomerceDemo';
+import { FeaturedProductsEditor } from '../components/FeaturedProductsEditor';
 
 type AdminTab =
   | 'verificacao'
@@ -146,6 +148,9 @@ export const AdminDashboardPage: React.FC = () => {
   const [editStoreContactPhone, setEditStoreContactPhone] = useState('');
   const [savingStoreContact, setSavingStoreContact] = useState(false);
   const [editStoreContactError, setEditStoreContactError] = useState<string | null>(null);
+
+  // Admin Featured Products Editor Modal state
+  const [featuredTargetStore, setFeaturedTargetStore] = useState<Store | null>(null);
 
   // Financial Filters
   const [finMerchant, setFinMerchant] = useState('ALL');
@@ -1614,6 +1619,17 @@ export const AdminDashboardPage: React.FC = () => {
                               </button>
                               <button
                                 type="button"
+                                onClick={() => setFeaturedTargetStore(st)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-400/80 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-xs font-semibold hover:bg-amber-100 dark:hover:bg-amber-950/60"
+                              >
+                                <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                                Destaques
+                                {st.featuredProductIds && st.featuredProductIds.length > 0
+                                  ? ` (${st.featuredProductIds.length})`
+                                  : ''}
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => {
                                   setLimitTargetStore(st);
                                   setLimitPlanType(subRec?.planType || 'TRIAL');
@@ -2325,6 +2341,67 @@ export const AdminDashboardPage: React.FC = () => {
               src={zoomedScreenshot}
               alt="Comprovativo ampliado"
               className="max-h-[85vh] w-auto rounded-xl shadow-2xl"
+            />
+          </div>
+        </div>
+      )}
+      {/* Store Featured Products Modal */}
+      {featuredTargetStore && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setFeaturedTargetStore(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4 shadow-xl my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                  Gestão de Destaques (Admin)
+                </p>
+                <p className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                  {featuredTargetStore.name}{' '}
+                  <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                    (/loja/{featuredTargetStore.slug})
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFeaturedTargetStore(null)}
+                aria-label="Fechar janela"
+                className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <FeaturedProductsEditor
+              compact
+              store={featuredTargetStore}
+              products={products.filter(
+                (p) =>
+                  p.storeId === featuredTargetStore.slug ||
+                  p.storeSlug === featuredTargetStore.slug ||
+                  p.storeId === featuredTargetStore.id
+              )}
+              onSaved={async (savedIds) => {
+                setFeaturedTargetStore((prev) =>
+                  prev ? { ...prev, featuredProductIds: savedIds } : prev
+                );
+                setStores((prev) =>
+                  prev.map((item) =>
+                    item.slug === featuredTargetStore.slug
+                      ? { ...item, featuredProductIds: savedIds }
+                      : item
+                  )
+                );
+                showToast(
+                  `Produtos em destaque da loja ${featuredTargetStore.name} actualizados.`
+                );
+                await loadAllAdminData();
+              }}
             />
           </div>
         </div>

@@ -77,7 +77,7 @@ export const HomePage: React.FC = () => {
     () => getCachedPublicStores()?.data || []
   );
   const [homeProductsByStore, setHomeProductsByStore] = useState<
-    Record<string, { products: Product[]; hasMore: boolean }>
+    Record<string, { products: Product[]; hasMore: boolean; featuredIds?: string[] }>
   >(() => getCachedHomeProducts()?.byStore || {});
   const [homeIndexUrl, setHomeIndexUrl] = useState<string | null>(null);
   const [homeProductsError, setHomeProductsError] = useState<string | null>(null);
@@ -508,6 +508,7 @@ export const HomePage: React.FC = () => {
           store,
           products: homeProductsByStore[store.slug].products.slice(0, HOME_PER_STORE_LIMIT),
           hasMore: homeProductsByStore[store.slug].hasMore,
+          featuredIds: homeProductsByStore[store.slug].featuredIds || [],
         })),
     [liveStores, homeProductsByStore]
   );
@@ -977,7 +978,7 @@ export const HomePage: React.FC = () => {
             )
           ) : (
             <div className="mt-6 space-y-10">
-              {homeLiveStoreSections.map(({ store, products: storeProducts, hasMore }) => (
+              {homeLiveStoreSections.map(({ store, products: storeProducts, hasMore, featuredIds }) => (
                 <div key={store.slug} className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -1002,6 +1003,7 @@ export const HomePage: React.FC = () => {
                         key={product.id}
                         product={product}
                         categoryName={categoryNameMap.get(product.categoryId)}
+                        isFeaturedPriority={featuredIds.includes(product.id)}
                       />
                     ))}
                   </div>

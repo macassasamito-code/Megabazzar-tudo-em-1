@@ -84,6 +84,7 @@
         "subscriptionStatus": { "type": "string", "enum": ["PENDING_PAYMENT", "UNDER_REVIEW", "ACTIVE", "REJECTED", "EXPIRED", "SUSPENDED"] },
         "subscriptionExpiresAt": { "type": "string", "format": "date-time" },
         "featured": { "type": "boolean" },
+        "featuredProductIds": { "type": "array", "description": "Optional ordered list of up to 6 product IDs prioritized on the home page and storefront." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

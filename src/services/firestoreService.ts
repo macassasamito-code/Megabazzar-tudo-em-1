@@ -1624,9 +1624,141 @@ export interface PaginatedProductsResult {
 }
 
 export interface HomeStoreProductsResult {
-  byStore: Record<string, { products: Product[]; hasMore: boolean }>;
+  byStore: Record<string, { products: Product[]; hasMore: boolean; featuredIds?: string[] }>;
   indexUrl: string | null;
   error: string | null;
+}
+
+export const MAX_FEATURED_PRODUCTS = 6;
+
+export function isProductEligibleForFeatured(
+  product: Product,
+  storeSlug: string
+): boolean {
+  const belongsToStore =
+    product.storeId === storeSlug || product.storeSlug === storeSlug;
+  if (!belongsToStore || product.isActive !== true) return false;
+  const isUnlimitedFormat =
+    product.productType === 'DIGITAL' ||
+    product.productType === 'SERVICE' ||
+    product.categoryId === 'ebooks-cursos';
+  return isUnlimitedFormat || product.stock > 0;
+}
+
+export function invalidatePublicCatalogCache(): void {
+  cachedStores = null;
+  cachedHomeProducts = null;
+}
+
+/**
+ * Fetches a store's prioritized featured products by document ID (max 6), preserving
+ * saved order and ignoring deleted, inactive, out-of-stock, or foreign-store products.
+ * Never uses orderBy on a new product field.
+ */
+export async function fetchStoreFeaturedProductsByIds(
+  store: Pick<Store, 'slug' | 'id' | 'featuredProductIds'>
+): Promise<Product[]> {
+  const rawIds = Array.isArray(store.featuredProductIds)
+    ? store.featuredProductIds
+    : [];
+  const storeKey = store.slug || store.id;
+  const orderedUniqueIds = Array.from(
+    new Set(rawIds.map((id) => String(id || '').trim()).filter(Boolean))
+  ).slice(0, MAX_FEATURED_PRODUCTS);
+
+  if (orderedUniqueIds.length === 0) return [];
+
+  const results = await Promise.allSettled(
+    orderedUniqueIds.map((id) => getDoc(doc(db, 'products', id)))
+  );
+
+  const validProducts: Product[] = [];
+  results.forEach((res) => {
+    if (res.status !== 'fulfilled' || !res.value.exists()) return;
+    const product: Product = {
+      id: res.value.id,
+      ...(res.value.data() as Omit<Product, 'id'>),
+    };
+    if (isProductEligibleForFeatured(product, storeKey)) {
+      validProducts.push(product);
+    }
+  });
+
+  return validProducts;
+}
+
+/**
+ * Saves up to 6 prioritized featured product IDs on stores/{storeId}.
+ * Enforces ownership (merchant can only edit own store and own products) or platform admin role.
+ */
+export async function saveStoreFeaturedProducts(
+  storeId: string,
+  productIds: string[]
+): Promise<string[]> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Precisas de iniciar sessão para actualizar os produtos em destaque.');
+  }
+
+  const cleaned = Array.from(
+    new Set(productIds.map((id) => String(id || '').trim()).filter(Boolean))
+  );
+
+  if (cleaned.length > MAX_FEATURED_PRODUCTS) {
+    throw new Error(
+      `Limite atingido: só podes destacar até ${MAX_FEATURED_PRODUCTS} produtos na página inicial.`
+    );
+  }
+
+  const storeRef = doc(db, 'stores', storeId);
+  const storeSnap = await getDoc(storeRef);
+  if (!storeSnap.exists()) {
+    throw new Error('Loja não encontrada.');
+  }
+  const storeData = storeSnap.data() as Omit<Store, 'id'>;
+  const storeKey = storeData.slug || storeSnap.id;
+
+  const isOwner = storeData.ownerId === user.uid;
+  let isPlatformAdmin =
+    (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+  if (!isOwner && !isPlatformAdmin) {
+    const userSnap = await getDoc(doc(db, 'users', user.uid));
+    if (userSnap.exists()) {
+      const role = (userSnap.data() as { role?: UserRole }).role;
+      isPlatformAdmin = role === 'SUPER_ADMIN';
+    }
+  }
+  if (!isOwner && !isPlatformAdmin) {
+    throw new Error('Sem permissão para editar os produtos em destaque desta loja.');
+  }
+
+  if (cleaned.length > 0) {
+    const productSnaps = await Promise.all(
+      cleaned.map((id) => getDoc(doc(db, 'products', id)))
+    );
+    for (let i = 0; i < cleaned.length; i += 1) {
+      const snap = productSnaps[i];
+      if (!snap.exists()) {
+        throw new Error(
+          'Um dos produtos seleccionados já não existe. Remove-o da lista antes de guardar.'
+        );
+      }
+      const p = snap.data() as Omit<Product, 'id'>;
+      if (p.storeId !== storeKey && p.storeSlug !== storeKey) {
+        throw new Error(
+          'Só podes destacar produtos pertencentes a esta loja.'
+        );
+      }
+    }
+  }
+
+  await updateDoc(storeRef, {
+    featuredProductIds: cleaned,
+    updatedAt: serverTimestamp(),
+  });
+
+  invalidatePublicCatalogCache();
+  return cleaned;
 }
 
 export function extractFirestoreIndexUrl(error: unknown): string | null {
@@ -1659,7 +1791,7 @@ const PUBLIC_CATALOG_CACHE_TTL_MS = 2 * 60 * 1000;
 let cachedStores: { data: Store[]; ts: number } | null = null;
 let inFlightStoresPromise: Promise<Store[]> | null = null;
 let cachedHomeProducts: {
-  byStore: Record<string, { products: Product[]; hasMore: boolean }>;
+  byStore: Record<string, { products: Product[]; hasMore: boolean; featuredIds?: string[] }>;
   ts: number;
 } | null = null;
 
@@ -1672,7 +1804,7 @@ export function getCachedPublicStores(): { data: Store[]; isFresh: boolean } | n
 }
 
 export function getCachedHomeProducts(): {
-  byStore: Record<string, { products: Product[]; hasMore: boolean }>;
+  byStore: Record<string, { products: Product[]; hasMore: boolean; featuredIds?: string[] }>;
   isFresh: boolean;
 } | null {
   if (!cachedHomeProducts) return null;
@@ -1817,7 +1949,7 @@ export async function fetchHomeProductsByStore(
     concurrency?: number;
     onStoreLoaded?: (
       storeSlug: string,
-      data: { products: Product[]; hasMore: boolean },
+      data: { products: Product[]; hasMore: boolean; featuredIds?: string[] },
       meta: { indexUrl: string | null; error: string | null }
     ) => void;
   }
@@ -1827,7 +1959,10 @@ export async function fetchHomeProductsByStore(
   }
 
   const concurrency = Math.max(1, Math.min(options?.concurrency ?? 3, stores.length));
-  const byStore: Record<string, { products: Product[]; hasMore: boolean }> = {};
+  const byStore: Record<
+    string,
+    { products: Product[]; hasMore: boolean; featuredIds?: string[] }
+  > = {};
   let indexUrl: string | null = null;
   let error: string | null = null;
   let nextIndex = 0;
@@ -1837,12 +1972,36 @@ export async function fetchHomeProductsByStore(
       const idx = nextIndex++;
       const store = stores[idx];
       try {
-        const result = await fetchStoreProductsPage({
-          storeId: store.slug,
-          pageSize: perStoreLimit,
-          cursor: null,
-        });
-        const entry = { products: result.products, hasMore: result.hasMore };
+        const hasFeaturedIds =
+          Array.isArray(store.featuredProductIds) &&
+          store.featuredProductIds.length > 0;
+        const [featuredProducts, result] = await Promise.all([
+          hasFeaturedIds
+            ? fetchStoreFeaturedProductsByIds(store)
+            : Promise.resolve([] as Product[]),
+          fetchStoreProductsPage({
+            storeId: store.slug,
+            pageSize: perStoreLimit,
+            cursor: null,
+          }),
+        ]);
+
+        let mergedProducts: Product[];
+        let hasMore: boolean;
+        const featuredIds = featuredProducts.map((p) => p.id);
+
+        if (featuredProducts.length > 0) {
+          const featuredSet = new Set(featuredIds);
+          const filler = result.products.filter((p) => !featuredSet.has(p.id));
+          const combined = [...featuredProducts, ...filler];
+          hasMore = result.hasMore || combined.length > perStoreLimit;
+          mergedProducts = combined.slice(0, perStoreLimit);
+        } else {
+          mergedProducts = result.products.slice(0, perStoreLimit);
+          hasMore = result.hasMore;
+        }
+
+        const entry = { products: mergedProducts, hasMore, featuredIds };
         byStore[store.slug] = entry;
         if (!indexUrl && result.indexUrl) indexUrl = result.indexUrl;
         if (!error && result.error) error = result.error;

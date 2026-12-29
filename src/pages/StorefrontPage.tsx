@@ -35,6 +35,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import {
+  fetchStoreFeaturedProductsByIds,
   fetchStorePortfolio,
   fetchStoreProductsPage,
   getCachedPublicStores,
@@ -80,6 +81,7 @@ export const StorefrontPage: React.FC = () => {
   const { firebaseUser, profile, merchantStore, isAdmin, platformSettings } = useAuth();
 
   const [store, setStore] = useState<Store | null>(null);
+  const [featuredProducts, setFeaturedProducts] = useState<Product[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [portfolio, setPortfolio] = useState<ServicePortfolioItem[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -118,6 +120,7 @@ export const StorefrontPage: React.FC = () => {
       setStore(null);
       setProductsLoading(true);
       setLoadingMoreProducts(false);
+      setFeaturedProducts([]);
       setProducts([]);
       setProductsCursor(null);
       setHasMoreProducts(false);
@@ -216,21 +219,33 @@ export const StorefrontPage: React.FC = () => {
       // Step 2: Load products, reviews, and portfolio independently so a secondary error
       // (e.g. reviews or portfolio permissions) NEVER hides an existing store.
       const storeKey = loadedStore.slug || loadedStore.id;
-      const [productsResult, reviewsResult, portfolioResult] = await Promise.allSettled([
-        fetchStoreProductsPage({
-          storeId: storeKey,
-          pageSize: STORE_PAGE_SIZE,
-          cursor: null,
-        }),
-        getDocs(query(collection(db, 'reviews'), where('storeId', '==', storeKey))),
-        fetchStorePortfolio(storeKey),
-      ]);
+      const hasFeaturedIds =
+        Array.isArray(loadedStore.featuredProductIds) &&
+        loadedStore.featuredProductIds.length > 0;
+      const [featuredResult, productsResult, reviewsResult, portfolioResult] =
+        await Promise.allSettled([
+          hasFeaturedIds
+            ? fetchStoreFeaturedProductsByIds(loadedStore)
+            : Promise.resolve([] as Product[]),
+          fetchStoreProductsPage({
+            storeId: storeKey,
+            pageSize: STORE_PAGE_SIZE,
+            cursor: null,
+          }),
+          getDocs(query(collection(db, 'reviews'), where('storeId', '==', storeKey))),
+          fetchStorePortfolio(storeKey),
+        ]);
 
       if (!active) return;
 
+      const resolvedFeatured =
+        featuredResult.status === 'fulfilled' ? featuredResult.value : [];
+      const featuredSet = new Set(resolvedFeatured.map((p) => p.id));
+      setFeaturedProducts(resolvedFeatured);
+
       if (productsResult.status === 'fulfilled') {
         const firstPage = productsResult.value;
-        setProducts(firstPage.products);
+        setProducts(firstPage.products.filter((p) => !featuredSet.has(p.id)));
         setProductsCursor(firstPage.lastDoc);
         setHasMoreProducts(firstPage.hasMore);
         setProductsError(firstPage.error);
@@ -287,7 +302,10 @@ export const StorefrontPage: React.FC = () => {
         cursor: productsCursor,
       });
       setProducts((prev) => {
-        const seen = new Set(prev.map((item) => item.id));
+        const seen = new Set([
+          ...featuredProducts.map((item) => item.id),
+          ...prev.map((item) => item.id),
+        ]);
         const uniqueNext = nextPage.products.filter((item) => !seen.has(item.id));
         return [...prev, ...uniqueNext];
       });
@@ -300,9 +318,20 @@ export const StorefrontPage: React.FC = () => {
     }
   };
 
+  const featuredProductIdSet = useMemo(
+    () => new Set(featuredProducts.map((p) => p.id)),
+    [featuredProducts]
+  );
+
+  const combinedProducts = useMemo(() => {
+    if (featuredProducts.length === 0) return products;
+    const dedupedRegular = products.filter((p) => !featuredProductIdSet.has(p.id));
+    return [...featuredProducts, ...dedupedRegular];
+  }, [featuredProducts, products, featuredProductIdSet]);
+
   const filteredProducts = useMemo(() => {
     const q = storeSearch.trim().toLowerCase();
-    return products.filter((p) => {
+    return combinedProducts.filter((p) => {
       if (subFilter !== 'all') {
         const sub = 'subcategory' in p ? (p as { subcategory?: string }).subcategory : undefined;
         if (sub !== subFilter) return false;
@@ -313,7 +342,7 @@ export const StorefrontPage: React.FC = () => {
         p.description.toLowerCase().includes(q)
       );
     });
-  }, [products, storeSearch, subFilter]);
+  }, [combinedProducts, storeSearch, subFilter]);
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -833,7 +862,7 @@ export const StorefrontPage: React.FC = () => {
 
             {productsLoading ? (
               <ProductGridSkeleton count={8} />
-            ) : products.length === 0 && !productsError ? (
+            ) : combinedProducts.length === 0 && !productsError ? (
               <div className="mt-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-3">
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                   Esta loja ainda não tem produtos publicados.
@@ -902,7 +931,12 @@ export const StorefrontPage: React.FC = () => {
                         ? (p as { subcategoryLabel?: string }).subcategoryLabel
                         : undefined;
                     return (
-                      <ProductCard key={p.id} product={p} categoryName={subLabel || categoryName} />
+                      <ProductCard
+                        key={p.id}
+                        product={p}
+                        categoryName={subLabel || categoryName}
+                        isFeaturedPriority={featuredProductIdSet.has(p.id)}
+                      />
                     );
                   })}
                 </div>
