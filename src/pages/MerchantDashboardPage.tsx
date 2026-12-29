@@ -97,6 +97,7 @@ import {
   formatMZN,
   getDaysRemaining,
   getFriendlyErrorMessage,
+  isExpiryPast,
   isOfficialPlatformPhone,
   isSafeImageUrl,
   validateStoreDescription,
@@ -502,21 +503,23 @@ export const MerchantDashboardPage: React.FC = () => {
     );
   }
 
-  const daysRemaining = getDaysRemaining(
-    merchantSubscription?.expirationDate || merchantStore.subscriptionExpiresAt
-  );
+  const effectiveExpiration =
+    merchantSubscription?.expirationDate || merchantStore.subscriptionExpiresAt;
+  const daysRemaining = getDaysRemaining(effectiveExpiration);
+  const isSubscriptionDateExpired = isExpiryPast(effectiveExpiration);
 
   const subscriptionBadge: { label: 'Activa' | 'Expirada' | 'Pendente'; className: string } =
-    merchantStore.subscriptionStatus === 'ACTIVE'
+    merchantStore.subscriptionStatus === 'EXPIRED' ||
+    (merchantStore.subscriptionStatus === 'ACTIVE' && isSubscriptionDateExpired)
       ? {
-          label: 'Activa',
-          className:
-            'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
+          label: 'Expirada',
+          className: 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300',
         }
-      : merchantStore.subscriptionStatus === 'EXPIRED'
+      : merchantStore.subscriptionStatus === 'ACTIVE'
         ? {
-            label: 'Expirada',
-            className: 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300',
+            label: 'Activa',
+            className:
+              'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
           }
         : {
             label: 'Pendente',
@@ -906,11 +909,11 @@ export const MerchantDashboardPage: React.FC = () => {
                 {SUBSCRIPTION_STATUS_LABELS[merchantStore.subscriptionStatus]}
               </strong>
             </p>
-            {merchantSubscription?.expirationDate && (
+            {effectiveExpiration && (
               <p className="tabular-nums">
                 Expira em:{' '}
                 <strong className="text-slate-900 dark:text-slate-100">
-                  {formatDateMZ(merchantSubscription.expirationDate)}
+                  {formatDateMZ(effectiveExpiration)}
                 </strong>
                 {daysRemaining !== null && daysRemaining > 0 ? ` (${daysRemaining}d)` : ''}
               </p>

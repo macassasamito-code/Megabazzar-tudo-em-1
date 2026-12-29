@@ -96,7 +96,7 @@ export interface Store {
   estimatedDeliveryTime?: string;
   status: StoreStatus;
   subscriptionStatus: SubscriptionStatus;
-  subscriptionExpiresAt?: string;
+  subscriptionExpiresAt?: string | Timestamp | Date | number;
   featured: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -255,8 +255,8 @@ export interface SubscriptionRecord {
   merchantName?: string;
   planType: SubscriptionPlanType;
   status: SubscriptionStatus;
-  startDate?: string;
-  expirationDate?: string;
+  startDate?: string | Timestamp | Date | number;
+  expirationDate?: string | Timestamp | Date | number;
   approvedBy?: string;
   approvedByEmail?: string;
   verifiedAt?: string;
@@ -308,8 +308,8 @@ export interface SubscriptionPaymentReceipt {
   paymentMethod: MobileMoneyMethod;
   destinationNumber: string;
   transactionReference?: string;
-  startDate: string;
-  expirationDate: string;
+  startDate: string | Timestamp | Date | number;
+  expirationDate: string | Timestamp | Date | number;
   approvedBy: string;
   approvedByEmail?: string;
   createdAt?: Timestamp;

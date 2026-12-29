@@ -43,7 +43,9 @@ import {
   getFriendlyErrorMessage,
   getProductSlugOrId,
   getSafeMerchantPhone,
+  isExpiryPast,
   isSafeImageUrl,
+  isStorePubliclyActive,
 } from '../utils/format';
 import { ProductCard } from '../components/ProductCard';
 
@@ -51,7 +53,7 @@ export const ProductDetailPage: React.FC = () => {
   const { productId } = useParams<{ productId: string }>();
   const navigate = useNavigate();
   const { addToCart } = useCart();
-  const { firebaseUser, profile, toggleFavoriteProduct, platformSettings } = useAuth();
+  const { firebaseUser, profile, isAdmin, toggleFavoriteProduct, platformSettings } = useAuth();
 
   const [product, setProduct] = useState<Product | DemoProduct | null>(null);
   const [store, setStore] = useState<Store | null>(null);
@@ -76,6 +78,7 @@ export const ProductDetailPage: React.FC = () => {
     let active = true;
     async function load() {
       setLoading(true);
+      setStore(null);
       setSelectedImage(0);
       setZoomModalOpen(false);
       setIsZoomed2x(false);
@@ -174,6 +177,32 @@ export const ProductDetailPage: React.FC = () => {
         >
           <ArrowLeft className="w-4 h-4" />
           Voltar ao Marketplace
+        </Link>
+      </div>
+    );
+  }
+
+  const isStoreExpired = Boolean(store && !isDemo && isExpiryPast(store.subscriptionExpiresAt));
+  const isStoreBlocked = Boolean(store && !isDemo && !isStorePubliclyActive(store));
+  const canPreviewStore = Boolean(store && (isAdmin || firebaseUser?.uid === store.ownerId));
+
+  if (isStoreBlocked && !canPreviewStore) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center">
+        <StoreIcon className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto" />
+        <h1 className="mt-4 font-display text-2xl font-bold text-slate-900 dark:text-white">
+          Vitrine Indisponível
+        </h1>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          {isStoreExpired
+            ? 'A assinatura da loja deste produto expirou temporariamente. Volta em breve.'
+            : 'A loja deste produto está temporariamente indisponível (pendente de aprovação ou assinatura expirada).'}
+        </p>
+        <Link
+          to="/lojas"
+          className="mt-5 inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold"
+        >
+          Explorar Lojas Activas
         </Link>
       </div>
     );

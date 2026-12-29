@@ -33,20 +33,217 @@ export function formatMZN(amount: number): string {
   return `${isNegative ? '-' : ''}${groupedInt}${formattedDec} MT`;
 }
 
-export function toDate(value?: Timestamp | string | Date | null): Date | null {
-  if (!value) return null;
-  if (value instanceof Date) return value;
-  if (typeof value === 'string') {
-    const parsed = new Date(value);
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
-  }
-  if (typeof value === 'object' && 'toDate' in value && typeof value.toDate === 'function') {
-    return value.toDate();
-  }
-  return null;
+export type ExpiryDateValue =
+  | Timestamp
+  | { toDate: () => Date }
+  | { seconds: number; nanoseconds?: number }
+  | Date
+  | number
+  | string
+  | null
+  | undefined;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
 }
 
-export function formatDateMZ(value?: Timestamp | string | Date | null): string {
+function normalizeTimezoneOffset(rawOffset?: string | null): string {
+  if (!rawOffset) return '+02:00';
+  const upper = rawOffset.trim().toUpperCase();
+  if (upper === 'Z' || upper === 'UTC' || upper === 'GMT') return 'Z';
+  if (upper === 'CAT') return '+02:00';
+  const match = upper.match(/([+-])\s*(\d{1,2})(?::?(\d{2}))?/);
+  if (!match) return '+02:00';
+  const sign = match[1];
+  const hours = Number(match[2]);
+  const minutes = match[3] ? Number(match[3]) : 0;
+  if (!Number.isInteger(hours) || hours > 14 || !Number.isInteger(minutes) || minutes > 59) {
+    return '+02:00';
+  }
+  return `${sign}${pad2(hours)}:${pad2(minutes)}`;
+}
+
+function offsetToMinutes(offset: string): number {
+  if (offset === 'Z') return 0;
+  const match = offset.match(/^([+-])(\d{2}):(\d{2})$/);
+  if (!match) return 120;
+  const sign = match[1] === '-' ? -1 : 1;
+  return sign * (Number(match[2]) * 60 + Number(match[3]));
+}
+
+function verifyCalendarDate(
+  parsed: Date,
+  year: number,
+  month: number,
+  day: number,
+  offset: string
+): boolean {
+  if (Number.isNaN(parsed.getTime())) return false;
+  const shifted = new Date(parsed.getTime() + offsetToMinutes(offset) * 60_000);
+  return (
+    shifted.getUTCFullYear() === year &&
+    shifted.getUTCMonth() + 1 === month &&
+    shifted.getUTCDate() === day
+  );
+}
+
+/**
+ * Parses expiration dates across all browsers (Safari, Firefox, Android Chrome).
+ * Supports: Firestore Timestamp (.toDate() or {seconds, nanoseconds}), Date, number (ms),
+ * ISO strings, and legacy strings like "Fri 2027-02-26 8:26 PM CAT (UTC+02:00)".
+ * If time parsing fails on a YYYY-MM-DD value, falls back to end-of-day in +02:00.
+ * Returns null if unreadable or empty.
+ */
+export function parseExpiry(value: ExpiryDateValue): Date | null {
+  if (value === null || value === undefined || value === '') return null;
+
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  if (typeof value === 'object') {
+    if ('toDate' in value && typeof value.toDate === 'function') {
+      try {
+        const d = value.toDate();
+        return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+      } catch {
+        return null;
+      }
+    }
+    if ('seconds' in value && typeof value.seconds === 'number' && Number.isFinite(value.seconds)) {
+      const nanos =
+        'nanoseconds' in value && typeof value.nanoseconds === 'number' && Number.isFinite(value.nanoseconds)
+          ? value.nanoseconds
+          : 0;
+      const d = new Date(value.seconds * 1000 + Math.floor(nanos / 1_000_000));
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    return null;
+  }
+
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  // 1. Strict ISO-8601 string with explicit timezone (e.g. 2027-02-26T18:26:00.000Z or +0200)
+  const strictIso = trimmed.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})$/i
+  );
+  if (strictIso) {
+    const year = Number(strictIso[1]);
+    const month = Number(strictIso[2]);
+    const day = Number(strictIso[3]);
+    const msPart = strictIso[7] ? `.${strictIso[7].slice(0, 3).padEnd(3, '0')}` : '';
+    const secPart = strictIso[6] || '00';
+    const offset = normalizeTimezoneOffset(strictIso[8]);
+    const normalized = `${strictIso[1]}-${strictIso[2]}-${strictIso[3]}T${strictIso[4]}:${strictIso[5]}:${secPart}${msPart}${offset}`;
+    const d = new Date(normalized);
+    return verifyCalendarDate(d, year, month, day, offset) ? d : null;
+  }
+
+  // 2. Legacy/localized string containing YYYY-MM-DD (e.g. "Fri 2027-02-26 8:26 PM CAT (UTC+02:00)")
+  const ymdMatch = trimmed.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (ymdMatch) {
+    const datePart = ymdMatch[0];
+    const year = Number(ymdMatch[1]);
+    const month = Number(ymdMatch[2]);
+    const day = Number(ymdMatch[3]);
+
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+    const rest = trimmed.slice((ymdMatch.index ?? 0) + datePart.length);
+
+    // Detect timezone hint: "(UTC+02:00)", "UTC+2", "+02:00", "CAT", or "Z"
+    const utcOffsetMatch = rest.match(/UTC\s*([+-]\s*\d{1,2}(?::?\d{2})?)/i);
+    const bareOffsetMatch = rest.match(/([+-]\d{2}:?\d{2})/);
+    const hasCat = /\bCAT\b/i.test(rest);
+    const hasZulu = /(?:^|[\sT\d])Z(?:\b|$)/i.test(rest);
+    const offset = utcOffsetMatch
+      ? normalizeTimezoneOffset(utcOffsetMatch[1])
+      : bareOffsetMatch
+        ? normalizeTimezoneOffset(bareOffsetMatch[1])
+        : hasCat
+          ? '+02:00'
+          : hasZulu
+            ? 'Z'
+            : '+02:00';
+
+    const timeMatch = rest.match(/^[T\s,]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?/i);
+    if (timeMatch) {
+      let hours = Number(timeMatch[1]);
+      const minutes = Number(timeMatch[2]);
+      const seconds = timeMatch[3] ? Number(timeMatch[3]) : 0;
+      const meridiem = timeMatch[4]?.toUpperCase();
+
+      let timeValid = minutes >= 0 && minutes <= 59 && seconds >= 0 && seconds <= 59;
+      if (meridiem) {
+        if (hours < 1 || hours > 12) {
+          timeValid = false;
+        } else if (meridiem === 'AM') {
+          hours = hours === 12 ? 0 : hours;
+        } else {
+          hours = hours === 12 ? 12 : hours + 12;
+        }
+      } else if (hours < 0 || hours > 23) {
+        timeValid = false;
+      }
+
+      if (timeValid) {
+        const candidate = new Date(
+          `${datePart}T${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}${offset}`
+        );
+        if (verifyCalendarDate(candidate, year, month, day, offset)) {
+          return candidate;
+        }
+      }
+    }
+
+    // Fallback: date-only or unreadable time -> end of day in +02:00
+    const endOfDay = new Date(`${datePart}T23:59:59+02:00`);
+    return verifyCalendarDate(endOfDay, year, month, day, '+02:00') ? endOfDay : null;
+  }
+
+  // 3. Final standard fallback
+  const fallback = new Date(trimmed);
+  return Number.isNaN(fallback.getTime()) ? null : fallback;
+}
+
+/**
+ * Returns true ONLY when parseExpiry produces a valid date already in the past.
+ * If the date is missing or unreadable, returns false (never blocks the store).
+ */
+export function isExpiryPast(value: ExpiryDateValue, nowMs = Date.now()): boolean {
+  const parsed = parseExpiry(value);
+  return parsed !== null && parsed.getTime() <= nowMs;
+}
+
+export function isStorePubliclyActive(
+  store?: {
+    status?: string;
+    subscriptionStatus?: string;
+    subscriptionExpiresAt?: ExpiryDateValue;
+  } | null,
+  nowMs = Date.now()
+): boolean {
+  if (!store) return false;
+  return (
+    store.status === 'APPROVED' &&
+    store.subscriptionStatus === 'ACTIVE' &&
+    !isExpiryPast(store.subscriptionExpiresAt, nowMs)
+  );
+}
+
+export function toDate(value?: ExpiryDateValue): Date | null {
+  return parseExpiry(value);
+}
+
+export function formatDateMZ(value?: ExpiryDateValue): string {
   const date = toDate(value);
   if (!date) return '—';
   return new Intl.DateTimeFormat('pt-MZ', {
@@ -57,7 +254,7 @@ export function formatDateMZ(value?: Timestamp | string | Date | null): string {
   }).format(date);
 }
 
-export function formatDateTimeMZ(value?: Timestamp | string | Date | null): string {
+export function formatDateTimeMZ(value?: ExpiryDateValue): string {
   const date = toDate(value);
   if (!date) return '—';
   return new Intl.DateTimeFormat('pt-MZ', {
@@ -236,10 +433,9 @@ export function addDaysISO(baseDate: Date, days: number): string {
   return result.toISOString();
 }
 
-export function getDaysRemaining(expirationIso?: string | null): number | null {
-  if (!expirationIso) return null;
-  const exp = new Date(expirationIso);
-  if (Number.isNaN(exp.getTime())) return null;
+export function getDaysRemaining(expirationValue?: ExpiryDateValue): number | null {
+  const exp = parseExpiry(expirationValue);
+  if (!exp) return null;
   const diffMs = exp.getTime() - Date.now();
   return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 }

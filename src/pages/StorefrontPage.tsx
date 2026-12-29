@@ -64,7 +64,9 @@ import {
   formatMZN,
   getCanonicalStoreBadge,
   getSafeMerchantPhone,
+  isExpiryPast,
   isSafeImageUrl,
+  isStorePubliclyActive,
   sanitizePublicStoreDescription,
 } from '../utils/format';
 import { ProductCard, ProductGridSkeleton } from '../components/ProductCard';
@@ -110,6 +112,7 @@ export const StorefrontPage: React.FC = () => {
 
     async function load() {
       setLoading(true);
+      setStore(null);
       setProductsLoading(true);
       setLoadingMoreProducts(false);
       setProducts([]);
@@ -362,8 +365,20 @@ export const StorefrontPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
-        <div className="h-56 rounded-2xl bg-slate-200 dark:bg-slate-800 animate-pulse" />
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 pb-20 lg:pb-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+          <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+            <div className="h-44 sm:h-60 bg-slate-200 dark:bg-slate-800 animate-pulse" />
+            <div className="p-6 flex items-center gap-4">
+              <div className="w-20 h-20 rounded-2xl bg-slate-200 dark:bg-slate-800 animate-pulse shrink-0" />
+              <div className="flex-1 space-y-3">
+                <div className="h-6 w-52 max-w-full rounded-lg bg-slate-200 dark:bg-slate-800 animate-pulse" />
+                <div className="h-4 w-80 max-w-full rounded-lg bg-slate-200 dark:bg-slate-800 animate-pulse" />
+              </div>
+            </div>
+          </div>
+          <ProductGridSkeleton count={6} />
+        </div>
       </div>
     );
   }
@@ -395,8 +410,41 @@ export const StorefrontPage: React.FC = () => {
     );
   }
 
-  const isPubliclyActive =
-    store.status === 'APPROVED' && store.subscriptionStatus === 'ACTIVE';
+  const isStoreExpired = !isDemo && isExpiryPast(store.subscriptionExpiresAt);
+  const isPubliclyActive = isDemo || isStorePubliclyActive(store);
+  const canPreviewUnavailable = isAdmin || firebaseUser?.uid === store.ownerId;
+
+  if (!isPubliclyActive && !canPreviewUnavailable) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center">
+        <StoreIcon className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto" />
+        <h1 className="mt-4 font-display text-2xl font-bold text-slate-900 dark:text-white">
+          Vitrine Indisponível
+        </h1>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          {isStoreExpired
+            ? 'A assinatura desta loja expirou temporariamente. Volta em breve.'
+            : 'Esta loja está temporariamente indisponível (pendente de aprovação ou assinatura expirada).'}
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="inline-flex items-center min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold"
+          >
+            Tentar novamente
+          </button>
+          <Link
+            to="/lojas"
+            className="inline-flex items-center min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold"
+          >
+            Explorar Lojas Activas
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const categoryMap = Object.fromEntries(DEFAULT_CATEGORIES.map((c) => [c.slug, c.name]));
   const categoryName = categoryMap[store.category] || store.category;
 
@@ -436,7 +484,7 @@ export const StorefrontPage: React.FC = () => {
         </div>
       )}
 
-      {!isDemo && !isPubliclyActive && (isAdmin || firebaseUser?.uid === store.ownerId) && (
+      {!isDemo && !isPubliclyActive && canPreviewUnavailable && (
         <div className="bg-amber-600 text-white">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-4 text-xs sm:text-sm">
             <div className="flex items-center gap-2">
@@ -444,8 +492,12 @@ export const StorefrontPage: React.FC = () => {
               <span>
                 Pré-visualização privada: Estado da loja{' '}
                 <strong>{STORE_STATUS_LABELS[store.status]}</strong> · Assinatura{' '}
-                <strong>{SUBSCRIPTION_STATUS_LABELS[store.subscriptionStatus]}</strong>. Ainda não
-                visível ao público.
+                <strong>
+                  {isStoreExpired
+                    ? 'Expirada'
+                    : SUBSCRIPTION_STATUS_LABELS[store.subscriptionStatus]}
+                </strong>
+                . Ainda não visível ao público.
               </span>
             </div>
             <Link to="/painel/assinatura" className="underline font-semibold shrink-0">

@@ -51,7 +51,9 @@ import {
   getSafeMerchantPhone,
   isOfficialPlatformPhone,
   isSafeImageUrl,
+  isStorePubliclyActive,
   normalizeTransactionRef,
+  parseExpiry,
   slugifyStore,
   validateStoreDescription,
 } from '../utils/format';
@@ -668,12 +670,11 @@ export async function adminApproveSubscriptionSubmission(params: {
 
   // If store already has a future expiration date and is ACTIVE, extend from that date without losing paid days
   let baseStart = nowDate;
-  if (
-    existingSub?.status === 'ACTIVE' &&
-    existingSub.expirationDate &&
-    new Date(existingSub.expirationDate).getTime() > nowDate.getTime()
-  ) {
-    baseStart = new Date(existingSub.expirationDate);
+  if (existingSub?.status === 'ACTIVE' && existingSub.expirationDate) {
+    const parsedExp = parseExpiry(existingSub.expirationDate);
+    if (parsedExp && parsedExp.getTime() > nowDate.getTime()) {
+      baseStart = parsedExp;
+    }
   }
 
   const startDateIso = nowDate.toISOString();
@@ -852,10 +853,10 @@ export async function adminExtendSubscriptionManually(params: {
   if (!admin) throw new Error('Sessão de administrador necessária.');
 
   const now = new Date();
+  const parsedCurrentExp = parseExpiry(params.store.subscriptionExpiresAt);
   const base =
-    params.store.subscriptionExpiresAt &&
-    new Date(params.store.subscriptionExpiresAt).getTime() > now.getTime()
-      ? new Date(params.store.subscriptionExpiresAt)
+    parsedCurrentExp && parsedCurrentExp.getTime() > now.getTime()
+      ? parsedCurrentExp
       : now;
   const newExpiry = addDaysISO(base, params.extraDays);
   const receiptNumber = generateCode(params.planType === 'TRIAL' ? 'EXP-ADM' : 'EXT-ADM');
@@ -1674,11 +1675,7 @@ export async function fetchPublicActiveStores(options?: {
       const nowMs = Date.now();
       const filtered = storesSnap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))
-        .filter((s) => {
-          if (!s.subscriptionExpiresAt) return true;
-          const expMs = new Date(s.subscriptionExpiresAt).getTime();
-          return Number.isNaN(expMs) || expMs > nowMs;
-        });
+        .filter((s) => isStorePubliclyActive(s, nowMs));
       const stores = prioritizeFeaturedStores(filtered);
       cachedStores = { data: stores, ts: Date.now() };
       return stores;
@@ -2001,11 +1998,7 @@ export async function fetchPublicActiveServicesAndPortfolio(): Promise<{
   const nowMs = Date.now();
   const activeStores: Store[] = storesSnap.docs
     .map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))
-    .filter((s) => {
-      if (!s.subscriptionExpiresAt) return true;
-      const expMs = new Date(s.subscriptionExpiresAt).getTime();
-      return Number.isNaN(expMs) || expMs > nowMs;
-    });
+    .filter((s) => isStorePubliclyActive(s, nowMs));
 
   const serviceProviders = activeStores.filter(
     (s) =>
