@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
   setDoc,
@@ -33,7 +34,11 @@ import {
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { useAuth } from '../context/AuthContext';
-import { fetchStorePortfolio, fetchStoreProductsPage } from '../services/firestoreService';
+import {
+  fetchStorePortfolio,
+  fetchStoreProductsPage,
+  getCachedPublicStores,
+} from '../services/firestoreService';
 import {
   DEFAULT_CATEGORIES,
   getServiceProfessionName,
@@ -97,6 +102,7 @@ export const StorefrontPage: React.FC = () => {
   const isInclucomerceDemo = storeSlug?.toLowerCase() === INCLUCOMERCE_SLUG;
 
   const STORE_PAGE_SIZE = 12;
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!storeSlug) return;
@@ -127,63 +133,132 @@ export const StorefrontPage: React.FC = () => {
         return;
       }
 
+      const rawSlug = storeSlug!.trim();
+      const lowerSlug = rawSlug.toLowerCase();
+
+      // Step 1: Load the store document safely (with normalized slug + cache fallbacks)
+      let loadedStore: Store | null = null;
+      let loadFailed = false;
+
       try {
-        const snap = await getDoc(doc(db, 'stores', storeSlug!));
-        if (!active) return;
-        if (!snap.exists()) {
-          setStore(null);
-          setUnavailableReason('Esta loja ou prestador não foi encontrado no MEGABAZZAR.');
-          setLoading(false);
-          setProductsLoading(false);
-          return;
+        const snap = await getDoc(doc(db, 'stores', rawSlug));
+        if (snap.exists()) {
+          loadedStore = { id: snap.id, ...(snap.data() as Omit<Store, 'id'>) };
         }
-        const loadedStore = { id: snap.id, ...(snap.data() as Omit<Store, 'id'>) };
-        setStore(loadedStore);
+      } catch (err) {
+        loadFailed = true;
+        console.warn('Storefront getDoc warning:', err);
+      }
+
+      if (!loadedStore && lowerSlug !== rawSlug) {
+        try {
+          const snapLower = await getDoc(doc(db, 'stores', lowerSlug));
+          if (snapLower.exists()) {
+            loadedStore = { id: snapLower.id, ...(snapLower.data() as Omit<Store, 'id'>) };
+            loadFailed = false;
+          }
+        } catch (err) {
+          console.warn('Storefront lowercase getDoc warning:', err);
+        }
+      }
+
+      if (!loadedStore) {
+        try {
+          const bySlugSnap = await getDocs(
+            query(collection(db, 'stores'), where('slug', '==', lowerSlug), limit(1))
+          );
+          if (!bySlugSnap.empty) {
+            const d = bySlugSnap.docs[0];
+            loadedStore = { id: d.id, ...(d.data() as Omit<Store, 'id'>) };
+            loadFailed = false;
+          }
+        } catch (err) {
+          console.warn('Storefront slug query warning:', err);
+        }
+      }
+
+      if (!loadedStore) {
+        const cached = getCachedPublicStores()?.data || [];
+        const match = cached.find(
+          (s) =>
+            s.slug.toLowerCase() === lowerSlug ||
+            s.id.toLowerCase() === lowerSlug
+        );
+        if (match) {
+          loadedStore = match;
+          loadFailed = false;
+        }
+      }
+
+      if (!active) return;
+
+      if (!loadedStore) {
+        setStore(null);
+        setUnavailableReason(
+          loadFailed
+            ? 'Não foi possível carregar os dados desta loja neste momento. Verifica a tua ligação e tenta novamente.'
+            : 'Esta loja ou prestador não foi encontrado no MEGABAZZAR.'
+        );
         setLoading(false);
+        setProductsLoading(false);
+        return;
+      }
 
-        const [firstPage, revsSnap, portfolioItems] = await Promise.all([
-          fetchStoreProductsPage({
-            storeId: loadedStore.slug,
-            pageSize: STORE_PAGE_SIZE,
-            cursor: null,
-          }),
-          getDocs(query(collection(db, 'reviews'), where('storeId', '==', loadedStore.slug))),
-          fetchStorePortfolio(loadedStore.slug),
-        ]);
+      setStore(loadedStore);
+      setLoading(false);
 
-        if (!active) return;
+      // Step 2: Load products, reviews, and portfolio independently so a secondary error
+      // (e.g. reviews or portfolio permissions) NEVER hides an existing store.
+      const storeKey = loadedStore.slug || loadedStore.id;
+      const [productsResult, reviewsResult, portfolioResult] = await Promise.allSettled([
+        fetchStoreProductsPage({
+          storeId: storeKey,
+          pageSize: STORE_PAGE_SIZE,
+          cursor: null,
+        }),
+        getDocs(query(collection(db, 'reviews'), where('storeId', '==', storeKey))),
+        fetchStorePortfolio(storeKey),
+      ]);
+
+      if (!active) return;
+
+      if (productsResult.status === 'fulfilled') {
+        const firstPage = productsResult.value;
         setProducts(firstPage.products);
         setProductsCursor(firstPage.lastDoc);
         setHasMoreProducts(firstPage.hasMore);
         setProductsError(firstPage.error);
         setProductsIndexUrl(firstPage.indexUrl);
-        setPortfolio(portfolioItems);
+      } else {
+        console.warn('Storefront products load warning:', productsResult.reason);
+        setProductsError('Não foi possível carregar os produtos desta loja neste momento.');
+      }
+
+      if (reviewsResult.status === 'fulfilled') {
         setReviews(
-          revsSnap.docs
+          reviewsResult.value.docs
             .map((d) => ({ id: d.id, ...(d.data() as Omit<Review, 'id'>) }))
             .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))
         );
-      } catch (err) {
-        if (active) {
-          setStore(null);
-          setUnavailableReason(
-            'Esta loja está temporariamente indisponível (pendente de aprovação ou assinatura expirada).'
-          );
-          setLoading(false);
-        }
-        console.warn('Storefront load:', err);
-      } finally {
-        if (active) {
-          setLoading(false);
-          setProductsLoading(false);
-        }
+      } else {
+        console.warn('Storefront reviews load warning:', reviewsResult.reason);
+        setReviews([]);
       }
+
+      if (portfolioResult.status === 'fulfilled') {
+        setPortfolio(portfolioResult.value);
+      } else {
+        console.warn('Storefront portfolio load warning:', portfolioResult.reason);
+        setPortfolio([]);
+      }
+
+      setProductsLoading(false);
     }
     void load();
     return () => {
       active = false;
     };
-  }, [storeSlug]);
+  }, [storeSlug, reloadKey]);
 
   const handleLoadMoreProducts = async () => {
     if (!store || loadingMoreProducts || !hasMoreProducts) return;
@@ -301,12 +376,21 @@ export const StorefrontPage: React.FC = () => {
           Vitrine Indisponível
         </h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{unavailableReason}</p>
-        <Link
-          to="/lojas"
-          className="mt-6 inline-flex items-center px-5 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold"
-        >
-          Explorar Lojas Activas
-        </Link>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="inline-flex items-center min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold"
+          >
+            Tentar novamente
+          </button>
+          <Link
+            to="/lojas"
+            className="inline-flex items-center min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0B1F3A] dark:bg-orange-500 text-white text-sm font-semibold"
+          >
+            Explorar Lojas Activas
+          </Link>
+        </div>
       </div>
     );
   }
